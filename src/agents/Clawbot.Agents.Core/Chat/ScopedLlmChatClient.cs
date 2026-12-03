@@ -14,14 +14,22 @@ public sealed class ScopedLlmChatClient(
     private readonly ILlmConfigResolver _resolver = resolver;
     private readonly ILlmChatClientFactory _factory = factory;
 
+    public Task<ClaudeReply> CompleteAsync(
+        string systemPrompt,
+        IReadOnlyList<ChatTurn> history,
+        string userMessage,
+        CancellationToken ct = default) =>
+        CompleteAsync(systemPrompt, history, userMessage, options: null, ct);
+
     public async Task<ClaudeReply> CompleteAsync(
         string systemPrompt,
         IReadOnlyList<ChatTurn> history,
         string userMessage,
+        ClaudeChatOptions? options,
         CancellationToken ct = default)
     {
         var client = await ResolveClientAsync(ct).ConfigureAwait(false);
-        return await client.CompleteAsync(systemPrompt, history, userMessage, ct).ConfigureAwait(false);
+        return await client.CompleteAsync(systemPrompt, history, userMessage, options, ct).ConfigureAwait(false);
     }
 
     public async IAsyncEnumerable<ClaudeStreamChunk> StreamAsync(

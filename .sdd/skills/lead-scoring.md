@@ -2,7 +2,7 @@
 skill: lead-scoring
 agents: [Agent-Lead]
 owner: PM + Sales
-updated: 2026-05-27
+updated: 2026-11-05
 ---
 
 # Skill — Lead Scoring
@@ -17,19 +17,20 @@ updated: 2026-05-27
 
 ## Default rules (seed `lead_scoring_rules`)
 
+Nguồn trọng số: `LeadScoringDefaults.Rules`. Tám rule generic đã provision cho tenant production `default`; [evidence](../specs/19-independent-lead-scoring/EVIDENCE.md). Việc tách worker trong [SPEC-19](../specs/19-independent-lead-scoring/SPEC.md) vẫn **PLANNED**, chưa phải runtime hiện tại.
+
 | Event code | Platform | Weight |
 |---|---|---|
-| `msg.first_reply` | any | +5 |
-| `msg.asks_price` | any | +10 |
-| `msg.asks_schedule` | any | +10 |
-| `msg.shares_phone` | any | +20 |
-| `msg.shares_email` | any | +10 |
-| `msg.confirms_trial_lesson` | any | +25 |
-| `msg.clicks_quote_link` | any | +15 |
-| `comment.purchase_intent` | tiktok | +12 |
-| `comment.purchase_intent` | facebook | +10 |
-| `lead.no_activity_7d` | any | -10 |
-| `lead.no_activity_30d` | any | -25 |
+| `asked_substantive_question` | any | +8 |
+| `asked_class_size` | any | +12 |
+| `asked_schedule` | any | +10 |
+| `asked_teacher` | any | +10 |
+| `asked_commitment` | any | +15 |
+| `asked_price` | any | +9 |
+| `purchase_intent` | any | +20 |
+| `fast_reply` | any | +5 |
+
+Mỗi mã tính một lần trong một tin; các tin mới khác nhau tiếp tục cộng theo guard timestamp hiện hữu. Fast reply là tối đa 5 phút sau outbound trước đó, gồm tin Sale/AI; riêng tín hiệu này hiện có thể tạo lead. Không thêm `sends_dm`, cap100 hoặc cửa sổ dedup 30 ngày.
 
 ## SLA per stage
 
@@ -40,5 +41,6 @@ updated: 2026-05-27
 ## Guarantees
 
 - Mọi điểm thay đổi đều append `lead_activities` (audit).
-- Re-evaluate on every new `lead_activities` row.
+- Thiết kế SPEC-19: tự chấm theo tin khách mới sau activation, kể cả Chat off; không chấm theo mỗi activity hoặc recompute lịch sử.
 - Không hardcode weight trong code — đọc từ DB.
+- Giữ Sale scope theo inbox/page và owner; không tự phân phối lại khi điểm tăng. SLA/drip bên trên là mục tiêu vận hành cũ, không phải yêu cầu bật thêm automation của phase tách worker.

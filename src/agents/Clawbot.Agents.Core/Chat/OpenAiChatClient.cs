@@ -91,15 +91,23 @@ public sealed class OpenAiChatClient : IClaudeChatClient
             IsEstimated: true);
     }
 
+    public Task<ClaudeReply> CompleteAsync(
+        string systemPrompt,
+        IReadOnlyList<ChatTurn> history,
+        string userMessage,
+        CancellationToken ct = default) =>
+        CompleteAsync(systemPrompt, history, userMessage, options: null, ct);
+
     public async Task<ClaudeReply> CompleteAsync(
         string systemPrompt,
         IReadOnlyList<ChatTurn> history,
         string userMessage,
+        ClaudeChatOptions? options,
         CancellationToken ct = default)
     {
         try
         {
-            var completion = await _client.CompleteChatAsync(BuildMessages(systemPrompt, history, userMessage), BuildOptions(), ct)
+            var completion = await _client.CompleteChatAsync(BuildMessages(systemPrompt, history, userMessage), BuildOptions(options), ct)
                 .ConfigureAwait(false);
 
             var value = completion.Value;
@@ -110,7 +118,7 @@ public sealed class OpenAiChatClient : IClaudeChatClient
         }
         catch (Exception ex) when (CanUseDirectFallback(ex))
         {
-            return await CompleteDirectAsync(systemPrompt, history, userMessage, ct).ConfigureAwait(false);
+            return await CompleteDirectAsync(systemPrompt, history, userMessage, options, ct).ConfigureAwait(false);
         }
     }
 
@@ -137,8 +145,15 @@ public sealed class OpenAiChatClient : IClaudeChatClient
     // MaxOutputTokenCount as `max_completion_tokens`; DeepSeek and many OpenAI-compatible gateways
     // only accept `max_tokens` and reject the unknown field (observed as 403). So we don't apply the
     // 3000 default here — the server's own default stands unless the admin opts in.
-    private ChatCompletionOptions BuildOptions() =>
-        _config.MaxOutputTokens is int max ? new() { MaxOutputTokenCount = max } : new();
+    private ChatCompletionOptions BuildOptions(ClaudeChatOptions? options = null)
+    {
+        var opt = _config.MaxOutputTokens is int max ? new ChatCompletionOptions { MaxOutputTokenCount = max } : new ChatCompletionOptions();
+        if (string.Equals(options?.ResponseFormat, "json_object", StringComparison.OrdinalIgnoreCase))
+        {
+            opt.ResponseFormat = ChatResponseFormat.CreateJsonObjectFormat();
+        }
+        return opt;
+    }
 
     private bool CanUseDirectFallback(Exception ex) =>
         _directHttp is not null
@@ -169,11 +184,12 @@ public sealed class OpenAiChatClient : IClaudeChatClient
         string systemPrompt,
         IReadOnlyList<ChatTurn> history,
         string userMessage,
+        ClaudeChatOptions? options,
         CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, BuildDirectUrl())
         {
-            Content = new StringContent(BuildDirectRequestBody(systemPrompt, history, userMessage), Encoding.UTF8, "application/json"),
+            Content = new StringContent(BuildDirectRequestBody(systemPrompt, history, userMessage, options), Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", NormalizeApiKey(_config.ApiKey));
 
@@ -187,7 +203,7 @@ public sealed class OpenAiChatClient : IClaudeChatClient
 
     private string BuildDirectUrl() => _config.BaseUrl!.TrimEnd('/') + "/chat/completions";
 
-    private string BuildDirectRequestBody(string systemPrompt, IReadOnlyList<ChatTurn> history, string userMessage)
+    private string BuildDirectRequestBody(string systemPrompt, IReadOnlyList<ChatTurn> history, string userMessage, ClaudeChatOptions? options = null)
     {
         var messages = new List<DirectMessage>(history.Count + 1);
         foreach (var turn in history)
@@ -198,7 +214,13 @@ public sealed class OpenAiChatClient : IClaudeChatClient
             : systemPrompt + "\n\n" + userMessage;
         messages.Add(new DirectMessage("user", [new DirectTextPart("text", currentUserMessage)]));
 
-        return JsonSerializer.Serialize(new DirectRequest(_config.Model, messages, _config.MaxOutputTokens), DirectJsonOptions);
+        object? responseFormat = null;
+        if (string.Equals(options?.ResponseFormat, "json_object", StringComparison.OrdinalIgnoreCase))
+        {
+            responseFormat = new { type = "json_object" };
+        }
+
+        return JsonSerializer.Serialize(new DirectRequest(_config.Model, messages, _config.MaxOutputTokens, responseFormat), DirectJsonOptions);
     }
 
     private ClaudeReply ParseDirectReply(
@@ -239,7 +261,8 @@ public sealed class OpenAiChatClient : IClaudeChatClient
     private sealed record DirectRequest(
         [property: JsonPropertyName("model")] string Model,
         [property: JsonPropertyName("messages")] IReadOnlyList<DirectMessage> Messages,
-        [property: JsonPropertyName("max_tokens")] int? MaxTokens);
+        [property: JsonPropertyName("max_tokens")] int? MaxTokens,
+        [property: JsonPropertyName("response_format")] object? ResponseFormat = null);
 
     private sealed record DirectMessage(
         [property: JsonPropertyName("role")] string Role,

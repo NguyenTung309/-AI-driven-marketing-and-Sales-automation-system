@@ -231,24 +231,20 @@ builder.Services.AddApiAgentServiceGrpcClients(
     agentServiceUrl,
     agentServiceGrpcHandlerFactory);
 
-// SPEC-12: Demo mode services
+// Poll connected inboxes in production too; only demo HTTP features depend on Demo.Mode.
 var demoOpts = builder.Configuration.GetSection(DemoOptions.Section).Get<DemoOptions>() ?? new DemoOptions();
-if (demoOpts.Mode)
+builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.Section));
+// Pancake authenticates with page_access_token in the query string. Disable framework HTTP
+// request logging for this named client so credentials never land in application logs.
+builder.Services.AddHttpClient("Pancake")
+    .ConfigurePrimaryHttpMessageHandler(PancakeEndpointPolicy.CreateNoRedirectHandler)
+    .RemoveAllLoggers();
+builder.Services.AddSingleton<DemoRuntimeConfigStore>();
+builder.Services.AddSingleton<DemoTraceService>();
+// Passive candidate: no provider polling until the release is proven and activated.
+if (!Clawbot.Infrastructure.Hosting.ServiceStartupMode.IsPassive(builder.Configuration))
 {
-    builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.Section));
-    builder.Services.AddHttpClient();
-    // Pancake authenticates with page_access_token in the query string. Disable framework HTTP
-    // request logging for this named client so credentials never land in application logs.
-    builder.Services.AddHttpClient("Pancake")
-        .ConfigurePrimaryHttpMessageHandler(PancakeEndpointPolicy.CreateNoRedirectHandler)
-        .RemoveAllLoggers();
-    builder.Services.AddSingleton<DemoRuntimeConfigStore>();
-    builder.Services.AddSingleton<DemoTraceService>();
-    // Passive candidate: no provider polling until the release is proven and activated.
-    if (!Clawbot.Infrastructure.Hosting.ServiceStartupMode.IsPassive(builder.Configuration))
-    {
-        builder.Services.AddHostedService<PancakePollingService>();
-    }
+    builder.Services.AddHostedService<PancakePollingService>();
 }
 
 builder.Services.AddEndpointsApiExplorer();

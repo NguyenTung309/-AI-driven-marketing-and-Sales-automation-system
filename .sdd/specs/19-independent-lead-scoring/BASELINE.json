@@ -1,0 +1,163 @@
+{
+  "created_at_utc": "2026-11-05T09:00:57.086550+00:00",
+  "purpose": "LS-00 planning workspace; production baseline reconciliation is LS-01, not complete",
+  "source_workspace": "C:\\Users\\Admin\\Documents\\hoc\\-AI-driven-marketing-and-Sales-automation-system",
+  "worktree": "C:\\Users\\Admin\\Documents\\hoc\\clawbot-worktrees\\independent-lead-scoring",
+  "branch": "feat/independent-lead-scoring",
+  "base_commit": "d2d639e6b81c88b3cccd8d7bfbed54e2d5433cb2",
+  "base_ref": "main",
+  "production_source_commit_documented": "e3fbc015cbab6c7b994d4a23c6f80232a8b1320c",
+  "production_release_documented": "kb30m-20261105",
+  "production_revalidated_this_task": false,
+  "runtime_patches_carried": [],
+  "root_tracked_changes_at_setup": [
+    ".sdd/skills/lead-scoring.md",
+    ".sdd/specs/02-knowledge-base/SPEC.md",
+    ".sdd/specs/05-lead-crm/SPEC.md",
+    "docs/ai/design/2026-07-11-feature-ai-self-learning-memory.md",
+    "docs/ai/planning/2026-07-11-feature-ai-self-learning-memory.md",
+    "docs/ai/requirements/2026-07-11-feature-ai-self-learning-memory.md",
+    "docs/spec-audit.md",
+    "src/agents/Clawbot.Agents.Core/Chat/ClawbotChatCompletionService.cs",
+    "src/agents/Clawbot.Agents.Core/Chat/IClaudeChatClient.cs",
+    "src/agents/Clawbot.Agents.Core/Chat/OpenAiChatClient.cs",
+    "src/agents/Clawbot.Agents.Core/Chat/OpenAiResponsesChatClient.cs",
+    "src/agents/Clawbot.Agents.Core/Chat/ScopedLlmChatClient.cs",
+    "src/agents/Clawbot.Agents.Core/Orchestrator/SemanticKernelPlanGenerator.cs",
+    "src/api/Clawbot.Api/Program.cs",
+    "src/frontend/clawbot-web/src/features/kb/KbSuggestionsPanel.tsx",
+    "src/shared/Clawbot.Infrastructure/Jobs/HangfireModule.cs",
+    "src/shared/Clawbot.Infrastructure/Jobs/KnowledgeDistillationJob.cs",
+    "src/shared/Clawbot.Infrastructure/Learning/LearningOptions.cs"
+  ],
+  "root_runtime_changes_not_carried": [
+    {
+      "path": "src/agents/Clawbot.Agents.Core/Chat/ClawbotChatCompletionService.cs",
+      "source_sha256": "fbda5fa2143b18dd60687adc2106db2a934b41eca7952bd92b5fef06c4c62f5c",
+      "worktree_sha256": "a7aa37567ee7f790d94d7076a8752ed4758045a033b7bf09a33e6d5a7102b8e8"
+    },
+    {
+      "path": "src/agents/Clawbot.Agents.Core/Chat/IClaudeChatClient.cs",
+      "source_sha256": "3b53acd6b933f31b20dd6031ebbbdb35da4700689a8ba711510cad50da09cc6f",
+      "worktree_sha256": "c3ac2a894cc5d5a6bfec3fbc896c68d9200eafeac0d112ec039d81b0e281313c"
+    },
+    {
+      "path": "src/agents/Clawbot.Agents.Core/Chat/OpenAiChatClient.cs",
+      "source_sha256": "0f53e945120879e9d5da6a778ebff709cfb7d94efeb1fbbdb2ff5298a6dd5ffa",
+      "worktree_sha256": "5779251fceed96f4f98beb60b277c402328fb249658c9f78c579af542c8eeb3a"
+    },
+    {
+      "path": "src/agents/Clawbot.Agents.Core/Chat/OpenAiResponsesChatClient.cs",
+      "source_sha256": "ada5995732f779716d70461ebc2682c64b9966830bb6881928acc738772d6763",
+      "worktree_sha256": "42e92569ea67e0c3a29ad164a9e89716c6f00529f57df3310e993c9a2fb3466d"
+    },
+    {
+      "path": "src/agents/Clawbot.Agents.Core/Chat/ScopedLlmChatClient.cs",
+      "source_sha256": "da136fcd915efe88d1c6185dc9e03779892a28357b5d5399ffae211cb55db832",
+      "worktree_sha256": "5a50b59d41cb1f176e68c432fc5afcb379c54c8c573d7353c73e343660865b69"
+    },
+    {
+      "path": "src/agents/Clawbot.Agents.Core/Orchestrator/SemanticKernelPlanGenerator.cs",
+      "source_sha256": "89ec13db90bb94520341438becf919eb35ac1edaa9401377ab94d5c45ffa0a7e",
+      "worktree_sha256": "9fec1fb612ef91133e6ac2e9eb99bc7d1c0c0726301c4b39c8778a2d922eae59"
+    },
+    {
+      "path": "src/api/Clawbot.Api/Program.cs",
+      "source_sha256": "6b34315c2b2b5a662858465be305377489e9d855466d65f4db4f09b4c7cad61b",
+      "worktree_sha256": "89fc2c57143f87858d64add708dbf9f537b09a7a20cdda4aa51a68ac3fb955be"
+    },
+    {
+      "path": "src/frontend/clawbot-web/src/features/kb/KbSuggestionsPanel.tsx",
+      "source_sha256": "6bd31e915cc2710aa08ff77ab7484258eff96f15f27703c8da010e2d84529f2c",
+      "worktree_sha256": "bea3754890f19ab54c81d6583394dd7b4ffe084348d14960f2df8470a6d00181"
+    },
+    {
+      "path": "src/shared/Clawbot.Infrastructure/Jobs/HangfireModule.cs",
+      "source_sha256": "948adbeb6098ea8f67d555129197496063903ad71025179d765ed70ef7d9d004",
+      "worktree_sha256": "ee143f023e13f741907d1189c4ee37579473dd82142b4f099e9b48c4cf68076a"
+    },
+    {
+      "path": "src/shared/Clawbot.Infrastructure/Jobs/KnowledgeDistillationJob.cs",
+      "source_sha256": "830b4aabb29f14f0943eebe0ed1fc349c9772509a1eceda575ad6c7dd9e90cbb",
+      "worktree_sha256": "2fc372e7bdd75988e1af0b786e97811d0bae4ac95ee5c3b9e06bea8c2ccd4cdf"
+    },
+    {
+      "path": "src/shared/Clawbot.Infrastructure/Learning/LearningOptions.cs",
+      "source_sha256": "1651023ea4c47d8191f16d11744e0475a34e1611484224c7473ed108bd11c4fe",
+      "worktree_sha256": "fdb130f3e41548d30a1e171d68fb5bbf9edf07a6a99153a4c2b4d7dc82d4357f"
+    }
+  ],
+  "context_documents_copied": [
+    ".sdd/specs/02-knowledge-base/SPEC.md",
+    ".sdd/specs/05-lead-crm/SPEC.md",
+    ".sdd/skills/lead-scoring.md",
+    "docs/spec-audit.md",
+    "docs/deployment/vps-2026-11-05.md",
+    ".sdd/specs/17-webhook-realtime-inbox/PLAN.md",
+    ".sdd/specs/18-kb-conversation-learning/PLAN.md",
+    ".sdd/specs/18-kb-conversation-learning/SPEC.md",
+    ".sdd/specs/19-independent-lead-scoring/EVIDENCE.md",
+    ".sdd/specs/19-independent-lead-scoring/PLAN.md",
+    ".sdd/specs/19-independent-lead-scoring/SPEC.md",
+    ".sdd/specs/19-independent-lead-scoring/TASKS.md"
+  ],
+  "excluded_root_untracked_runtime_tests": [
+    "tests/Clawbot.Agents.Tests/Orchestrator/SemanticKernelPlanGeneratorTests.cs",
+    "tests/Clawbot.Api.Tests/Services/PancakePollingRegistrationTests.cs"
+  ],
+  "baseline_test": {
+    "command": "dotnet test tests/Clawbot.Domain.Tests --filter FullyQualifiedName~Leads --logger trx;LogFileName=lead-baseline.trx --results-directory .tmp/lead-baseline --verbosity minimal",
+    "exit_code": 0,
+    "passed": 27,
+    "failed": 0,
+    "skipped": 0,
+    "trx": ".tmp/lead-baseline/lead-baseline.trx",
+    "scope": "Domain Lead only; not SQL/RabbitMQ/production/feature proof"
+  },
+  "next_task": "LS-01",
+  "commit_push_deploy_performed": false,
+  "context_document_sha256": {
+    ".sdd/AGENTS.md": "bde56dfa2e22a6fdeba06eb6c32a9d226a3a3d42db39d620111505b6d04fcfc4",
+    ".sdd/CLAUDE.md": "e83303896636f01139c69df1a3e6756ef5ead76d7684ee20de070be07cc32673",
+    ".sdd/CONSTITUTION.md": "dd4bc916d9422f25eeaae96021430ab28c5a8f6bd6a58984f192efded160d13d",
+    ".sdd/rfcs/003-single-api-signalr-redis-bridge.md": "70d7506cf753499568facd2f0e8e2d3db038b6dad0bd3995a09112b7d65b467a",
+    ".sdd/specs/IMPLEMENTATION-BATCHES.md": "1eecbc6c3abb47a409f9e857a50fff6aadd010ab6c2f4b0a669e5a40126b2346",
+    ".sdd/specs/02-knowledge-base/SPEC.md": "b22d1624b0339941632e537bf2a4dab1c4798fe13e09c8acd736f5a55b582dc7",
+    ".sdd/specs/05-lead-crm/SPEC.md": "b88e0c89da885345d49654cd780f0f4eca68b66559d6bd56d05c19af2dd3b3c2",
+    ".sdd/skills/lead-scoring.md": "0fafacb1a706edaccdc9484cf477fe81a237bafb413932c4c3353ffd9a6e04b4",
+    "docs/spec-audit.md": "5af3519daff352412d0b47d7a71975aa8f169ccbf932435f8f9b100648c93ff6",
+    "docs/deployment/vps-2026-11-05.md": "35700612f8a0dd09f55464cfcc1c6b3ac3324ad822df730800997834d3829850",
+    ".sdd/specs/17-webhook-realtime-inbox/PLAN.md": "0d000e2ae7efbea55221ec53eb75264578ba9c4d4eae4805589e5d25e6956a87",
+    ".sdd/specs/17-webhook-realtime-inbox/PRODUCTION-TRAFFIC.json": "cbdb8ce85a645cb14080685f00ea40a20ad8ef6b7d61ba409f7ffa15003e5172",
+    ".sdd/specs/17-webhook-realtime-inbox/RESEARCH.md": "1bf8f63217d18051fb03421cc139f49cede9d143b2ec41cf4378fc9956ecf9e5",
+    ".sdd/specs/17-webhook-realtime-inbox/TASKS.md": "b770f9ba75c360db0793e107b264f798f27c3b324797529d2d2369b908e647c5",
+    ".sdd/specs/17-webhook-realtime-inbox/TRAFFIC.md": "ad500dace8728d4deb6082bb3395bf31c9ef61027f7a08b495f9f9185abac996",
+    ".sdd/specs/18-kb-conversation-learning/EVIDENCE.md": "30174fc3b1ed7e6058defc2d0a18d3cc5224c826f1cba5fe624cb58b7c44cec3",
+    ".sdd/specs/18-kb-conversation-learning/PLAN.md": "0e5080c115ae99b9e7d2b3f1b4852be4de82e7b721cf0d1e7fe84e48dfb87624",
+    ".sdd/specs/18-kb-conversation-learning/SPEC.md": "c43174c48f6dee16065d2b4ab82df54467618b9756c6d4e1a55562010e131671",
+    ".sdd/specs/18-kb-conversation-learning/TASKS.md": "851e6102f17db893b1e0ed16567d667945486dfb898f2bc3ca0927245485c3fb",
+    ".sdd/specs/19-independent-lead-scoring/EVIDENCE.md": "78708cb6d2ba594f686bdea50259d3d17479bfffde6f41754d80f44f037d47ff",
+    ".sdd/specs/19-independent-lead-scoring/PLAN.md": "b20e91e52614275db86ead684a65680f4059ebf43d6891167684ba31b9bcebda",
+    ".sdd/specs/19-independent-lead-scoring/SPEC.md": "ab699cb6494d190ff56a5d528a5f867227971e53712aca5d954d18012f3f938b",
+    ".sdd/specs/19-independent-lead-scoring/TASKS.md": "4c239897353d5a66fa6749b23630de4c6e35e6b5971e64285a909a56526033c0"
+  },
+  "planning_context_sync": {
+    "updated_at_utc": "2026-11-05T11:02:55.226790+00:00",
+    "reason": "User prioritizes Self-learning; combined canonical workspace and three-feature master plan",
+    "scope": "documentation and worktree setup only; original setup provenance retained",
+    "feature_task_status_changed": false,
+    "runtime_or_deployment_changed": false,
+    "metadata_files_excluded_from_context_hashes": "feature BASELINE.json files and shared WORKSPACE.json"
+  },
+  "canonical_execution": {
+    "worktree": "C:\\Users\\Admin\\Documents\\hoc\\clawbot-worktrees\\self-learning-lead-webhook",
+    "branch": "feat/self-learning-lead-webhook",
+    "priority": [
+      "SPEC-18 Self-learning",
+      "SPEC-19 Independent Lead",
+      "SPEC-17 Pancake Webhook/Inbox"
+    ],
+    "next_task": "KL-01",
+    "prior_worktrees": "reference snapshots only; no further runtime implementation there"
+  }
+}

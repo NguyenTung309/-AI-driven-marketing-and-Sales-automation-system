@@ -6,6 +6,8 @@ description: Define the technical architecture, components, and data models
 
 # System Design & Architecture — `ai-self-learning-memory`
 
+> **Cập nhật 2026-11-05 — lớp 1:** Thiết kế mở rộng nằm tại [SPEC-18](../../../.sdd/specs/18-kb-conversation-learning/SPEC.md), task triển khai tại [PLAN-18](../../../.sdd/specs/18-kb-conversation-learning/PLAN.md). Job hiện chạy 30 phút/lần. Phát biểu bên dưới “distillation không cần watermark, dedup theo câu hỏi là đủ” và sơ đồ 02:00 là baseline cũ; V2 đề xuất candidate ledger/checkpoint trước LLM và dedup theo nội dung. Thiết kế V2 chưa được implement; các lớp memory khác không đổi.
+
 ## Architecture Overview
 **What is the high-level system structure?**
 

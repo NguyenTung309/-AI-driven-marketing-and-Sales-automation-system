@@ -4,7 +4,7 @@ public sealed class LearningOptions
 {
     public const string SectionName = "Learning";
 
-    // Trần số cụm tín hiệu xử lý mỗi tenant mỗi đêm — chốt chi phí LLM.
+    // Trần số cụm tín hiệu xử lý mỗi tenant mỗi lượt — chốt chi phí LLM.
     public int MaxConversationsPerRun { get; init; } = 50;
 
     // Câu hỏi lặp >= N lần trong cửa sổ mới thành tín hiệu chưng cất.

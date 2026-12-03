@@ -257,7 +257,7 @@ All core business entities extend `BaseEntity` and include `IsDeleted` + `Delete
 Configure EF Fluent API with `HasConversion<string>()` for all enums. DB records must be human-readable. Never magic numbers.
 
 **ADR-004: Realtime infrastructure**
-Sprint 1 (dev): SignalR Hub in-memory acceptable. **Before staging/production:** Redis Backplane must be configured for horizontal scaling.
+SPEC-17/19 dùng một API instance phục vụ SignalR trong staging/production, tái sử dụng Redis Pub/Sub bridge từ AgentService về API; không dùng Redis Backplane hoặc Redis Streams trong phase hiện tại. UI tải bù SQL qua API sau reconnect. Yêu cầu backplane vô điều kiện trước staging được thay thế bởi quyết định người dùng ngày 2026-11-05: [RFC-003](rfcs/003-single-api-signalr-redis-bridge.md). Nhiều API active cần review routing/fan-out trước khi scale.
 
 **ADR-005: TraceId propagation**
 `X-Trace-Id` injected at YARP gateway layer. Propagated via `Serilog LogContext` through all downstream layers. Returned in HTTP Response Header. Every log line carries `TraceId`.

@@ -49,15 +49,23 @@ public sealed class OpenAiResponsesChatClient : IClaudeChatClient
     // Luôn gửi stream:true — một số gateway (quan sát aigatewayport 2026-07) trả stub KHÔNG có
     // `output` khi gọi non-stream; SSE là đường duy nhất lấy nội dung. Server chuẩn OpenAI xử lý
     // stream tốt như nhau; nếu server trả JSON thường (không phải text/event-stream) thì parse như cũ.
+    public Task<ClaudeReply> CompleteAsync(
+        string systemPrompt,
+        IReadOnlyList<ChatTurn> history,
+        string userMessage,
+        CancellationToken ct = default) =>
+        CompleteAsync(systemPrompt, history, userMessage, options: null, ct);
+
     public async Task<ClaudeReply> CompleteAsync(
         string systemPrompt,
         IReadOnlyList<ChatTurn> history,
         string userMessage,
+        ClaudeChatOptions? options,
         CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + "/responses")
         {
-            Content = new StringContent(BuildRequestBody(systemPrompt, history, userMessage), Encoding.UTF8, "application/json"),
+            Content = new StringContent(BuildRequestBody(systemPrompt, history, userMessage, options), Encoding.UTF8, "application/json"),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", OpenAiChatClient.NormalizeApiKey(_config.ApiKey));
 
@@ -262,7 +270,7 @@ public sealed class OpenAiResponsesChatClient : IClaudeChatClient
 
     // Migrate mapping: messages -> input items; system -> instructions; max_tokens -> max_output_tokens.
     // Content part type: tin của user = input_text, tin assistant (history) = output_text.
-    internal string BuildRequestBody(string systemPrompt, IReadOnlyList<ChatTurn> history, string userMessage)
+    internal string BuildRequestBody(string systemPrompt, IReadOnlyList<ChatTurn> history, string userMessage, ClaudeChatOptions? options = null)
     {
         var input = new List<ResponsesInputItem>(history.Count + 1);
         foreach (var turn in history)
@@ -274,12 +282,19 @@ public sealed class OpenAiResponsesChatClient : IClaudeChatClient
         }
         input.Add(new ResponsesInputItem("user", [new ResponsesContentPart("input_text", userMessage)]));
 
+        ResponsesTextConfig? textConfig = null;
+        if (string.Equals(options?.ResponseFormat, "json_object", StringComparison.OrdinalIgnoreCase))
+        {
+            textConfig = new ResponsesTextConfig(new ResponsesTextFormatConfig("json_object"));
+        }
+
         return JsonSerializer.Serialize(new ResponsesRequest(
             _config.Model,
             string.IsNullOrWhiteSpace(systemPrompt) ? null : systemPrompt,
             input,
             _config.MaxOutputTokens,
-            Stream: true), JsonOpts);
+            Stream: true,
+            Text: textConfig), JsonOpts);
     }
 
     internal ClaudeReply ParseReply(
@@ -335,7 +350,14 @@ public sealed class OpenAiResponsesChatClient : IClaudeChatClient
         [property: JsonPropertyName("instructions")] string? Instructions,
         [property: JsonPropertyName("input")] IReadOnlyList<ResponsesInputItem> Input,
         [property: JsonPropertyName("max_output_tokens")] int? MaxOutputTokens,
-        [property: JsonPropertyName("stream")] bool Stream = true);
+        [property: JsonPropertyName("stream")] bool Stream = true,
+        [property: JsonPropertyName("text")] ResponsesTextConfig? Text = null);
+
+    private sealed record ResponsesTextConfig(
+        [property: JsonPropertyName("format")] ResponsesTextFormatConfig Format);
+
+    private sealed record ResponsesTextFormatConfig(
+        [property: JsonPropertyName("type")] string Type);
 
     private sealed record ResponsesInputItem(
         [property: JsonPropertyName("role")] string Role,

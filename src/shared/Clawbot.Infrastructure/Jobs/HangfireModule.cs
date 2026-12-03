@@ -302,12 +302,12 @@ public static class HangfireModule
             j => j.RunAsync(CancellationToken.None),
             Cron.Daily(6),
             new RecurringJobOptions { TimeZone = VietnamTimeZone });
-        // AI tự học: chưng cất tri thức từ hội thoại thật — 02:00 giờ VN hằng đêm.
+        // AI tự học: chưng cất tri thức từ hội thoại thật — mỗi 30 phút.
         recurring.AddOrUpdate<KnowledgeDistillationJob>(
             "kb-knowledge-distillation",
             "default",
             j => j.RunAsync(CancellationToken.None),
-            Cron.Daily(2),
+            "*/30 * * * *",
             new RecurringJobOptions { TimeZone = VietnamTimeZone });
         // AI tự học Lớp 2: trích memory về khách từ hội thoại idle — 30 phút/lần.
         recurring.AddOrUpdate<ContactMemoryExtractionJob>(
@@ -315,7 +315,7 @@ public static class HangfireModule
             "default",
             j => j.RunScanAsync(CancellationToken.None),
             "*/30 * * * *");
-        // AI tự học Lớp 3: bài học reviewer từ lý do reject — 01:30 giờ VN (trước distillation 02:00).
+        // AI tự học Lớp 3: bài học reviewer từ lý do reject — 01:30 giờ VN.
         recurring.AddOrUpdate<AgentMemoryDistillationJob>(
             "agent-memory-distillation",
             "default",

@@ -8,6 +8,8 @@ public sealed record ClaudeReply(string Text, int InputTokens, int OutputTokens,
 
 public sealed record ClaudeStreamChunk(string Text, bool Final, int InputTokens, int OutputTokens, decimal UsdCost, string Model = "", bool IsEstimated = false);
 
+public sealed record ClaudeChatOptions(string? ResponseFormat = null);
+
 public interface IClaudeChatClient
 {
     Task<ClaudeReply> CompleteAsync(
@@ -15,6 +17,13 @@ public interface IClaudeChatClient
         IReadOnlyList<ChatTurn> history,
         string userMessage,
         CancellationToken ct = default);
+
+    Task<ClaudeReply> CompleteAsync(
+        string systemPrompt,
+        IReadOnlyList<ChatTurn> history,
+        string userMessage,
+        ClaudeChatOptions? options,
+        CancellationToken ct = default) => CompleteAsync(systemPrompt, history, userMessage, ct);
 
     IAsyncEnumerable<ClaudeStreamChunk> StreamAsync(
         string systemPrompt,

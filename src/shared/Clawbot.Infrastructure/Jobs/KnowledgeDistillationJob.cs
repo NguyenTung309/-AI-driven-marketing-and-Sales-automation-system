@@ -14,7 +14,7 @@ using Microsoft.Extensions.Options;
 
 namespace Clawbot.Infrastructure.Jobs;
 
-// ai-self-learning-memory Lớp 1: đêm mine 3 nguồn tín hiệu (AI trượt, sale trả lời tay, câu hỏi lặp),
+// ai-self-learning-memory Lớp 1: định kỳ mine 3 nguồn tín hiệu (AI trượt, sale trả lời tay, câu hỏi lặp),
 // LLM chưng cất + memory-ops đối chiếu KB, ghi kb_suggestions. Gate 2 chế độ: tenant auto (mặc định)
 // chỉ tự deploy khi rail đạt (verdict approve + accuracy không giảm); còn lại chờ người.
 // Per-item try/catch — 1 cụm lỗi không giết cả batch; parse fail = skip, KHÔNG ghi dữ liệu đoán.

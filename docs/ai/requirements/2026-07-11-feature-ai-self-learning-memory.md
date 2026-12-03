@@ -6,6 +6,8 @@ description: Clarify the problem space, gather requirements, and define success 
 
 # Requirements & Problem Understanding — `ai-self-learning-memory`
 
+> **Cập nhật 2026-11-05 — lớp 1:** Xem [SPEC-18](../../../.sdd/specs/18-kb-conversation-learning/SPEC.md) và [kế hoạch chi tiết](../../../.sdd/specs/18-kb-conversation-learning/PLAN.md) cho năm nhóm hội thoại, ngữ cảnh nhiều tin, gap thiếu đáp án, dedup trước LLM và gate. Lịch job đã đổi thành 30 phút/lần; mô tả hằng đêm bên dưới là baseline lịch sử. V2 mới ở trạng thái tài liệu, chưa implement. Memory theo khách/agent giữ phạm vi cũ.
+
 Hệ thống AI tự học & bộ nhớ cho ClawBot: chưng cất tri thức hằng ngày từ hội thoại thật (knowledge distillation) + trí nhớ theo từng khách (per-contact memory) + trí nhớ nghiệp vụ của agent (per-agent memory).
 
 ## Problem Statement

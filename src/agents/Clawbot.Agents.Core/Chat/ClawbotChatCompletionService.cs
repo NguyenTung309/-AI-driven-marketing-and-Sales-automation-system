@@ -22,7 +22,8 @@ public sealed class ClawbotChatCompletionService(
         CancellationToken cancellationToken = default)
     {
         var (systemPrompt, turns, userMessage) = Map(chatHistory);
-        var reply = await _client.CompleteAsync(systemPrompt, turns, userMessage, cancellationToken).ConfigureAwait(false);
+        var options = ExtractOptions(executionSettings);
+        var reply = await _client.CompleteAsync(systemPrompt, turns, userMessage, options, cancellationToken).ConfigureAwait(false);
         await RecordCostAsync(reply, cancellationToken).ConfigureAwait(false);
         return [new ChatMessageContent(AuthorRole.Assistant, reply.Text)];
     }
@@ -34,9 +35,28 @@ public sealed class ClawbotChatCompletionService(
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var (systemPrompt, turns, userMessage) = Map(chatHistory);
-        var reply = await _client.CompleteAsync(systemPrompt, turns, userMessage, cancellationToken).ConfigureAwait(false);
+        var options = ExtractOptions(executionSettings);
+        var reply = await _client.CompleteAsync(systemPrompt, turns, userMessage, options, cancellationToken).ConfigureAwait(false);
         await RecordCostAsync(reply, cancellationToken).ConfigureAwait(false);
         yield return new StreamingChatMessageContent(AuthorRole.Assistant, reply.Text);
+    }
+
+    private static ClaudeChatOptions? ExtractOptions(PromptExecutionSettings? settings)
+    {
+        if (settings?.ExtensionData != null
+            && settings.ExtensionData.TryGetValue("response_format", out var rfObj)
+            && rfObj is not null)
+        {
+            var formatStr = rfObj switch
+            {
+                string s => s,
+                System.Text.Json.JsonElement elem when elem.ValueKind == System.Text.Json.JsonValueKind.String => elem.GetString(),
+                _ => rfObj.ToString()
+            };
+            return new ClaudeChatOptions(ResponseFormat: formatStr);
+        }
+
+        return null;
     }
 
     private async Task RecordCostAsync(ClaudeReply reply, CancellationToken ct)

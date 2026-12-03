@@ -55,3 +55,14 @@ NFR-05 (accuracy ≥85% / alert on drop), NFR-01 (search p95 <200 ms).
 | Item | Owner | Due | Status |
 |---|---|---|---|
 | Embedding model choice (text-embedding-3-small vs Cohere) | P4 | T2 | open |
+
+## 10. Extension — SPEC-18 / Conversation Knowledge Learning V2
+
+Ngày cập nhật: **2026-11-05**. Trạng thái: **PLANNED — chưa implement**.
+
+Mở rộng lớp đề xuất KB từ hội thoại theo năm nhóm: câu hỏi lặp; AI chưa trả lời được/sale giải đáp; AI sai/sale sửa; sale hỏi thêm để tư vấn; hướng dẫn xử lý có khách xác nhận thành công. Chọn đủ đoạn nhiều tin, giữ điều kiện/bằng chứng và duyệt trước khi áp dụng theo gate.
+
+- Yêu cầu, thiết kế dữ liệu, giới hạn phạm vi và nghiệm thu: [SPEC-18](../18-kb-conversation-learning/SPEC.md).
+- Task triển khai, file chạm tới và kiểm chứng: [PLAN-18](../18-kb-conversation-learning/PLAN.md).
+- Lịch job hiện có giữ **30 phút/lần**. Thiết kế V2 chưa được bật; câu hỏi lặp chưa có đáp án được ghi thành khoảng trống, không biến thành tri thức đoán.
+- Extension này bổ sung nguồn đề xuất cho luồng versioning KB, không thay baseline của ingestion thủ công hoặc các acceptance criteria khác của SPEC-02.

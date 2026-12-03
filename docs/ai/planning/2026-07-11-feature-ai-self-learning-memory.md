@@ -6,6 +6,8 @@ description: Break down work into actionable tasks and estimate timeline
 
 # Project Planning & Task Breakdown — `ai-self-learning-memory`
 
+> **Phase mở rộng 2026-11-05:** [SPEC-18](../../../.sdd/specs/18-kb-conversation-learning/SPEC.md) / [PLAN-18](../../../.sdd/specs/18-kb-conversation-learning/PLAN.md) là nguồn chuẩn cho lần nâng cấp chọn hội thoại tiếp theo. Trạng thái **PLANNED — chưa implement**; các checkbox DONE bên dưới chỉ thuộc đợt cũ. Lịch hiện tại là 30 phút/lần; kế hoạch mới có T0–T9 và ma trận nghiệm thu riêng, không đánh dấu hoàn thành từ kết quả lịch sử.
+
 ## Milestones
 **What are the major checkpoints?**
 

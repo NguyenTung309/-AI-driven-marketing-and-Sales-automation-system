@@ -157,7 +157,7 @@ interface KbSuggestionsPanelProps {
   readonly alwaysShow?: boolean;
 }
 
-// Panel "Đề xuất tri thức" (ai-self-learning-memory): đề xuất do job chưng cất đêm sinh —
+// Panel "Đề xuất tri thức" (ai-self-learning-memory): đề xuất do job chưng cất định kỳ sinh —
 // pending chờ người duyệt; mục "Đã tự duyệt" để soi lại các bản AI tự đưa vào kho.
 export function KbSuggestionsPanel({ alwaysShow = false }: KbSuggestionsPanelProps = {}) {
   const queryClient = useQueryClient();
@@ -213,7 +213,7 @@ export function KbSuggestionsPanel({ alwaysShow = false }: KbSuggestionsPanelPro
         <div>
           <h2 className="text-title-lg font-bold text-secondary">Đề xuất tri thức từ hội thoại</h2>
           <p className="text-body-sm text-on-surface-variant">
-            AI chưng cất mỗi đêm từ câu AI trả lời kém, câu sale trả lời tay và câu hỏi lặp nhiều.
+            AI chưng cất mỗi 30 phút từ câu AI trả lời kém, câu sale trả lời tay và câu hỏi lặp nhiều.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">

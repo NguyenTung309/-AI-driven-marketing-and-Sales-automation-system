@@ -1,0 +1,125 @@
+{
+  "observed_date": "2026-11-05",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "mode": "read-only snapshot and approximately one-minute queue sample; not continuous monitoring or capacity test",
+  "production_mutations_performed": false,
+  "customer_content_or_credentials_included": false,
+  "user_reported_concurrent_sales": 10,
+  "sql_snapshot": {
+    "approximate_time_utc": "2026-11-05T09:13:00Z",
+    "tenant": "default",
+    "total_messages": 11837,
+    "total_inbound_contact_messages": 3439,
+    "inbound_contact_messages_by_provider_sent_at_last_24h": 1426,
+    "of_these_group_conversation_messages": 207,
+    "conversations_with_messages_last_24h": 318,
+    "inboxes_with_messages_last_24h": 9,
+    "peak_stored_inbound_minute": {
+      "time_utc": "2026-11-05T06:51:00Z",
+      "count": 58
+    },
+    "inbound_contact_messages_by_provider_sent_at_last_hour": 0,
+    "inbound_contact_messages_by_provider_sent_at_last_15m": 0,
+    "max_provider_sent_at_all_messages_utc": "2026-11-05T08:07:13Z",
+    "limitation": "Provider sent_at is not first-ingested time. History, duplicates, echo and stalled ingestion prevent treating stored counts as live arrival rate."
+  },
+  "host_snapshot": {
+    "nproc_reported": 24,
+    "ram_total_bytes": 25188040704,
+    "ram_available_bytes": 18824757248,
+    "container_memory_approx": {
+      "api_mib": 705.5,
+      "agent_service_mib": 506.4,
+      "sql_gib": 2.758
+    },
+    "api_docker_cpu_percent_snapshot": 16.35,
+    "gateway_readiness_http_status": 500,
+    "limitation": "Single snapshots; Docker API CPU percentage is not total host CPU usage; active browser connection count not measured."
+  },
+  "inbound_queue": {
+    "name": "ChannelInboundMessage",
+    "consumers": 2,
+    "state": "running",
+    "samples": [
+      {
+        "utc": "2026-11-05T09:14:47.910580Z",
+        "ready": 1397,
+        "unacked": 2,
+        "publish_counter": 13060,
+        "ack_counter": 11661,
+        "sql_total_messages": 11837
+      },
+      {
+        "utc": "2026-11-05T09:15:08.064963Z",
+        "ready": 1398,
+        "unacked": 2,
+        "publish_counter": 13061,
+        "ack_counter": 11661,
+        "sql_total_messages": 11837
+      },
+      {
+        "utc": "2026-11-05T09:15:28.202571Z",
+        "ready": 1410,
+        "unacked": 2,
+        "publish_counter": 13074,
+        "ack_counter": 11661,
+        "sql_total_messages": 11837
+      },
+      {
+        "utc": "2026-11-05T09:15:48.342215Z",
+        "ready": 1413,
+        "unacked": 2,
+        "publish_counter": 13076,
+        "ack_counter": 11661,
+        "sql_total_messages": 11837
+      }
+    ],
+    "elapsed_seconds": 60.431635,
+    "published_envelopes_delta": 16,
+    "ack_delta": 0,
+    "persisted_messages_delta": 0,
+    "published_envelopes_per_minute_approx": 15.9,
+    "outbox_pending_snapshot": 0,
+    "sql_active_requests_snapshot": 0,
+    "limitation": "Envelopes are not necessarily unique customer messages. Zero ACK progress is evidence of stalled processing during this sample, not a proven root cause."
+  },
+  "dependency_probe": {
+    "approximate_time_utc": "2026-11-05T09:19:00Z",
+    "qdrant_healthz": {
+      "outcome": "timeout",
+      "elapsed_seconds_approx": 5.019
+    },
+    "qdrant_contacts_collection": {
+      "outcome": "timeout",
+      "elapsed_seconds_approx": 5.006
+    },
+    "qdrant_log_sample_minutes": 5,
+    "too_many_open_files_string_occurrences": 960,
+    "source_observation": "ChannelMessageIngestor.UpsertContactAsync awaits embedding/vector synchronization before message append/commit.",
+    "conclusion": "Vector dependency is a plausible blocking path. Consumer stack traces and complete root-cause diagnosis were not obtained; no repair was attempted."
+  },
+  "load_test_proposal_not_run": {
+    "inbox_tabs": 20,
+    "steady_messages_per_second": 5,
+    "steady_minutes": 15,
+    "burst_messages_per_second": 20,
+    "burst_seconds": 60,
+    "provider_mode": "isolated synthetic input and controlled fake dependencies; no production stress traffic"
+  },
+  "topology_snapshot": {
+    "observed_at_utc": "2026-11-05T10:35:12Z",
+    "source": "read-only Docker inventory from the preceding inspection in this conversation; not re-probed during the documentation update",
+    "active_api_instances": 1,
+    "api_container": "clawbot-production-api-1",
+    "api_container_status": "running (unhealthy)",
+    "agent_service_instances": 1,
+    "gateway_instances": 1,
+    "web_instances": 1,
+    "unhealthy_services_observed": [
+      "api",
+      "gateway",
+      "qdrant"
+    ],
+    "limitation": "Gateway and AgentService are separate applications, not API replicas. Snapshot is not availability, HA or capacity proof."
+  }
+}

@@ -11,10 +11,13 @@ Sinh ngày: 2026-05-27
 | FR | Tên | Bounded Context (Domain) | Project chính | SPEC artifact |
 |----|---|---|---|---|
 | FR-01 | Omnichannel Inbox | `Contacts`, `Conversations` | `Clawbot.Domain`, `Clawbot.Infrastructure.Channels`, `Clawbot.Api` | `.sdd/specs/01-omnichannel-inbox/SPEC.md` |
+| FR-01 extension | Pancake Webhook và Inbox hai chiều | `Conversations`, `Channels` | **PLANNED — chưa implement**:23 task trong worktree tích hợp, sau Self-learning/Lead; một API + SignalR/Redis bridge, không Backplane/Streams; vendor auth/pzl coverage và traffic gates cần xác minh | [PLAN-17](../.sdd/specs/17-webhook-realtime-inbox/PLAN.md) · [TASKS-17](../.sdd/specs/17-webhook-realtime-inbox/TASKS.md) · [RFC-003](../.sdd/rfcs/003-single-api-signalr-redis-bridge.md) · [Master plan](../.sdd/specs/IMPLEMENTATION-BATCHES.md) |
 | FR-02 | Knowledge Base | `KnowledgeBase` | `Clawbot.Domain`, `Clawbot.Infrastructure.Vectors` (Qdrant), `Clawbot.AgentService` | `.sdd/specs/02-knowledge-base/SPEC.md` |
+| FR-02 / FR-04 extension | Conversation Knowledge Learning V2 | `KnowledgeBase`, `Conversations` | **ƯU TIÊN 1 — chưa implement**:17 task/6 batch, worktree tích hợp; chọn năm nhóm, ngữ cảnh nhiều tin, semantic repetition/gaps và durable dedup; tái dùng gate/versioning | [SPEC-18](../.sdd/specs/18-kb-conversation-learning/SPEC.md) · [PLAN-18](../.sdd/specs/18-kb-conversation-learning/PLAN.md) · [TASKS-18](../.sdd/specs/18-kb-conversation-learning/TASKS.md) · [Master plan](../.sdd/specs/IMPLEMENTATION-BATCHES.md) |
 | FR-03 | AI Agent Management | `Agents` | `Clawbot.Agents.Core`, `Clawbot.AgentService` | `.sdd/specs/03-ai-agent-management/SPEC.md` |
 | FR-04 | Sale Assist | `SaleAssist` | `Clawbot.Domain`, `Clawbot.Api` | `.sdd/specs/04-sale-assist/SPEC.md` |
 | FR-05 | Lead & CRM | `Leads` | `Clawbot.Domain`, `Clawbot.Api` | `.sdd/specs/05-lead-crm/SPEC.md` |
+| FR-05 extension | Independent Lead Scoring | `Leads`, `Conversations` | **PLANNED 2026-11-05 — chưa implement**: giữ scoring/scope Sale, chấm tự động tin mới qua queue riêng dù Chat off; không backfill/rescore. Tám trọng số đã provision/verify riêng, không chứng minh worker live | [SPEC-19](../.sdd/specs/19-independent-lead-scoring/SPEC.md) · [PLAN-19](../.sdd/specs/19-independent-lead-scoring/PLAN.md) · [EVIDENCE](../.sdd/specs/19-independent-lead-scoring/EVIDENCE.md) |
 | FR-06 | Content Management | `Content` | `Clawbot.Domain`, `Clawbot.AgentService` (Content/Research agents) | `.sdd/specs/06-content-management/SPEC.md` |
 | FR-07 | Document Generation | `Documents` | `Clawbot.Domain`, `Clawbot.AgentService` (Docs agent) | `.sdd/specs/07-document-generation/SPEC.md` |
 | FR-08 | Analytics | `Analytics` | `Clawbot.Domain`, Metabase | `.sdd/specs/08-analytics/SPEC.md` |

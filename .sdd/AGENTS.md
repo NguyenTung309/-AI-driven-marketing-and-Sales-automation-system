@@ -194,7 +194,7 @@ dotnet format ClawBot.sln --verify-no-changes
 **ADR-001**: Clean Architecture — 4 shared projects, dependency strictly inward. Gateway isolated.
 **ADR-002**: Soft delete — `BaseEntity` with `IsDeleted`+`DeletedAt`, global filter in `OnModelCreating`.
 **ADR-003**: Enums as string in DB via `HasConversion<string>()`. No magic numbers.
-**ADR-004**: SignalR in-memory for dev; Redis Backplane required before staging.
+**ADR-004**: SPEC-17/19 dùng một API instance phục vụ SignalR trong staging/production, tái sử dụng Redis Pub/Sub bridge từ AgentService về API; không dùng Redis Backplane hoặc Redis Streams trong phase hiện tại. UI tải bù SQL qua API sau reconnect. Yêu cầu backplane vô điều kiện trước staging được thay thế bởi quyết định người dùng ngày 2026-11-05: [RFC-003](rfcs/003-single-api-signalr-redis-bridge.md). Nhiều API active cần review routing/fan-out trước khi scale.
 **ADR-005**: `X-Trace-Id` injected at YARP, propagated via `Serilog LogContext`, returned in response header.
 **ADR-006**: Windows Auth (`Trusted_Connection=True`) for local SQL Server. No plaintext passwords.
 **ADR-007**: YARP as standalone `Clawbot.Gateway`. Config in `appsettings.json` under `ReverseProxy`. Zero project refs to other ClawBot projects.

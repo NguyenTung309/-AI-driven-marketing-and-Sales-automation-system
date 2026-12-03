@@ -37,13 +37,21 @@ public sealed partial class SemanticKernelPlanGenerator(IChatCompletionService c
         var history = new ChatHistory(BuildSystemPrompt(catalog));
         history.AddUserMessage((goal ?? string.Empty).Trim());
 
+        var executionSettings = new PromptExecutionSettings
+        {
+            ExtensionData = new Dictionary<string, object>
+            {
+                ["response_format"] = "json_object"
+            }
+        };
+
         PlanGenerationException? lastFailure = null;
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             string? json;
             try
             {
-                var replies = await _chat.GetChatMessageContentsAsync(history, cancellationToken: ct).ConfigureAwait(false);
+                var replies = await _chat.GetChatMessageContentsAsync(history, executionSettings, cancellationToken: ct).ConfigureAwait(false);
                 json = replies.Count > 0 ? replies[0].Content : null;
             }
             catch (Exception ex) when (IsProviderAuthFailure(ex))
