@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry.Metrics;
@@ -13,6 +14,8 @@ namespace Clawbot.Infrastructure.Observability;
 // audit-clean version is pinned — NuGetAudit gate flagged OTLP 1.9.0 (GHSA-4625-4j76-fww9).
 public static class TelemetryModule
 {
+    private const string PancakeWebhookPrefix = "/webhooks/pancake/";
+    private const string RedactedPancakeWebhookPath = "/webhooks/pancake/***";
     internal const string HttpServerRequestDurationInstrumentName = "http.server.request.duration";
     internal const double HttpServerDurationSloSeconds = 30d;
 
@@ -33,7 +36,13 @@ public static class TelemetryModule
             .ConfigureResource(r => r.AddService(serviceName))
             .WithTracing(t =>
             {
-                t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation();
+                t.AddAspNetCoreInstrumentation(options =>
+                {
+                    options.EnrichWithHttpRequest = (activity, request) =>
+                        RedactActivityPathTags(activity, request.Path.Value);
+                    options.EnrichWithHttpResponse = (activity, response) =>
+                        RedactActivityPathTags(activity, response.HttpContext.Request.Path.Value);
+                }).AddHttpClientInstrumentation();
                 if (consoleExport) t.AddConsoleExporter();
             })
             .WithMetrics(m =>
@@ -49,6 +58,39 @@ public static class TelemetryModule
             });
 
         return services;
+    }
+
+    /// <summary>Masks the secret token segment in /webhooks/pancake/{token} paths before logging or tracing.</summary>
+    public static string RedactPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return string.Empty;
+
+        if (!path.StartsWith(PancakeWebhookPrefix, StringComparison.OrdinalIgnoreCase))
+            return path;
+
+        if (path.Length == PancakeWebhookPrefix.Length)
+            return path;
+
+        var queryIndex = path.IndexOf('?', PancakeWebhookPrefix.Length);
+        if (queryIndex < 0)
+            return RedactedPancakeWebhookPath;
+
+        if (queryIndex == PancakeWebhookPrefix.Length)
+            return path;
+
+        return string.Concat(RedactedPancakeWebhookPath, path.AsSpan(queryIndex));
+    }
+
+    internal static void RedactActivityPathTags(Activity activity, string? requestPath)
+    {
+        var redacted = RedactPath(requestPath);
+        if (string.Equals(redacted, requestPath ?? string.Empty, StringComparison.Ordinal))
+            return;
+
+        activity.SetTag("url.path", redacted);
+        if (activity.GetTagItem("http.target") is not null)
+            activity.SetTag("http.target", redacted);
     }
 
     internal static ExplicitBucketHistogramConfiguration CreateHttpServerDurationHistogramConfiguration() =>

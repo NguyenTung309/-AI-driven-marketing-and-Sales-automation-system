@@ -174,7 +174,6 @@ services:
       - PANCAKE_ACCESS_TOKEN=${PANCAKE_ACCESS_TOKEN:-}
       - PANCAKE_PAGE_ACCESS_TOKEN=${PANCAKE_PAGE_ACCESS_TOKEN:-}
       - PANCAKE_PAGE_ID=${PANCAKE_PAGE_ID:-}
-      - Pancake__Webhook__Token=${PANCAKE_WEBHOOK_TOKEN:-}
       - ReverseProxy__Clusters__backend__Destinations__backend/primary__Address=http://clawbot-api:15874
     depends_on:
       - clawbot-api

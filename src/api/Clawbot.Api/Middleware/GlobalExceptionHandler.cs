@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Clawbot.Infrastructure.Observability;
 using Microsoft.AspNetCore.Diagnostics;
 
 namespace Clawbot.Api.Middleware;
@@ -22,6 +23,8 @@ public sealed partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandle
 
         var requestId = httpContext.TraceIdentifier;
 
+        var redactedPath = TelemetryModule.RedactPath(httpContext.Request.Path.Value);
+
         // Khách tự hủy request (đóng tab, điều hướng, StrictMode double-fetch) thì RequestAborted đã
         // bị hủy. Ca này không phải lỗi hệ thống nhưng vẫn nổi lên đây dưới nhiều dạng khác nhau
         // (OperationCanceledException, RpcException "Cancelled", SqlException "Operation cancelled
@@ -33,7 +36,7 @@ public sealed partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandle
                 logger,
                 requestId,
                 httpContext.Request.Method,
-                httpContext.Request.Path.Value);
+                redactedPath);
             if (!httpContext.Response.HasStarted)
                 httpContext.Response.StatusCode = ClientClosedRequestStatusCode;
             return true;
@@ -52,7 +55,7 @@ public sealed partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandle
                 badHttpRequestException,
                 requestId,
                 httpContext.Request.Method,
-                httpContext.Request.Path.Value,
+                redactedPath,
                 tenantId,
                 userId);
             if (httpContext.Response.HasStarted)
@@ -77,7 +80,7 @@ public sealed partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandle
             exception,
             requestId,
             httpContext.Request.Method,
-            httpContext.Request.Path.Value,
+            redactedPath,
             tenantId,
             userId);
 

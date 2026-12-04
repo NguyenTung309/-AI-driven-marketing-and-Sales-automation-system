@@ -339,12 +339,19 @@ app.UseSerilogRequestLogging(options =>
             ? Serilog.Events.LogEventLevel.Warning
             : Serilog.Events.LogEventLevel.Information;
     };
+    options.GetMessageTemplateProperties = (httpContext, requestPath, elapsed, statusCode) =>
+    [
+        new Serilog.Events.LogEventProperty("RequestMethod", new Serilog.Events.ScalarValue(httpContext.Request.Method)),
+        new Serilog.Events.LogEventProperty("RequestPath", new Serilog.Events.ScalarValue(TelemetryModule.RedactPath(requestPath))),
+        new Serilog.Events.LogEventProperty("StatusCode", new Serilog.Events.ScalarValue(statusCode)),
+        new Serilog.Events.LogEventProperty("Elapsed", new Serilog.Events.ScalarValue(elapsed)),
+    ];
     options.EnrichDiagnosticContext = (diag, http) =>
     {
         diag.Set("TraceId", http.TraceIdentifier);
         diag.Set("StatusCode", http.Response.StatusCode);
         diag.Set("RequestMethod", http.Request.Method);
-        diag.Set("RequestPath", http.Request.Path.Value ?? string.Empty);
+        diag.Set("RequestPath", TelemetryModule.RedactPath(http.Request.Path.Value));
         // Completion log runs outside LogEnrichmentMiddleware's LogContext scope —
         // re-read claims here so system_logs.tenant_id/user_id are populated for HTTP rows.
         var tenantId = http.User?.FindFirst("tenant_id")?.Value
