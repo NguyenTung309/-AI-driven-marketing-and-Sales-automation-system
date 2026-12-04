@@ -24,6 +24,7 @@ import {
 const TYPING_EXPIRE_MS = 120_000;
 
 const CONVERSATIONS_QUERY_KEY = ["inbox", "conversations"] as const;
+const CONVERSATION_DETAIL_QUERY_KEY = ["inbox", "conversation"] as const;
 
 function patchConversationItems(
   items: readonly ConversationListItem[],
@@ -136,6 +137,7 @@ export function useInboxRealtime(enabled: boolean) {
     });
 
     connection.on("message", (evt: InboxMessageEvent) => {
+      if (disposed) return;
       // Tin mới về (kể cả tin AI) ⇒ AI đã soạn xong — dự phòng khi frame typing:false thất lạc.
       clearTyping(evt.conversationId);
       if (evt.isSynthetic) {
@@ -184,6 +186,7 @@ export function useInboxRealtime(enabled: boolean) {
     });
 
     connection.on("messageStatus", (evt: InboxMessageStatusEvent) => {
+      if (disposed) return;
       queryClient.setQueryData<ConversationDetail>(["inbox", "conversation", evt.conversationId], (old) => {
         if (!old) return old;
         return {
@@ -200,6 +203,7 @@ export function useInboxRealtime(enabled: boolean) {
     });
 
     connection.on("conversation", (evt: InboxConversationEvent) => {
+      if (disposed) return;
       clearTyping(evt.conversationId);
       void queryClient.invalidateQueries({
         queryKey: ["inbox", "conversation", evt.conversationId],
@@ -218,7 +222,14 @@ export function useInboxRealtime(enabled: boolean) {
     });
 
     connection.onreconnecting(() => setConnectionState("reconnecting"));
-    connection.onreconnected(() => setConnectionState("connected"));
+    connection.onreconnected(() => {
+      if (disposed) return;
+      setConnectionState("connected");
+      // Bắt kịp tin nhắn/hội thoại đã ghi xuống SQL trong khoảng thời gian mất kết nối SignalR.
+      void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: CONVERSATION_COUNTS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: CONVERSATION_DETAIL_QUERY_KEY });
+    });
     connection.onclose(() => setConnectionState("disconnected"));
 
     void connection
