@@ -24,6 +24,7 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
 {
     public const string AdminEmail = "admin@test.local";
     public const string AdminPassword = "Test-Admin-Password-1!";
+    public const string PancakeWebhookToken = "test-pancake-webhook-token-0123456789abcdef";
 
     private static readonly string AgentServiceKey =
         Convert.ToBase64String(Enumerable.Range(0, 32).Select(i => (byte)(i + 7)).ToArray());
@@ -57,6 +58,9 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
                 ["Bootstrap:InitialAdminEmail"] = AdminEmail,
                 ["Bootstrap:InitialAdminPassword"] = AdminPassword,
                 ["Encryption:Base64Key"] = EncryptionKey,
+                ["Pancake:Webhook:Token"] = PancakeWebhookToken,
+                ["Pancake:Webhook:AllowedIps"] = "203.171.22.6",
+                ["Pancake:Webhook:TrustedProxyCount"] = "1",
                 // Bộ quét gọi hàng trăm endpoint; để log mặc định thì stdout phình tới mức
                 // test host chết khi deserialize kết quả.
                 ["Logging:LogLevel:Default"] = "Warning",
@@ -79,6 +83,10 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
             services.AddDbContext<AppDbContext>(opt => opt
                 .UseInMemoryDatabase(_databaseName)
                 .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
+
+            // Test host runs without Redis; prevent Redis relay BackgroundServices from stopping the TestServer.
+            services.Configure<HostOptions>(o =>
+                o.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore);
         });
 
         return base.CreateHost(builder);

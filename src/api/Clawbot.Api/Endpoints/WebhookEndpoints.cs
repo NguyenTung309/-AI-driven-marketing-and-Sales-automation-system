@@ -1,82 +1,131 @@
-using System.Net;
-using Clawbot.Api.Middleware;
-using Clawbot.Domain.Security;
-using Clawbot.Infrastructure.Channels;
-using Clawbot.Infrastructure.Jobs;
-using Clawbot.Infrastructure.Persistence;
-using Clawbot.SharedKernel.Channels;
-using Hangfire;
-using Microsoft.EntityFrameworkCore;
+using System.Text;
+using Clawbot.Infrastructure.Channels.Pancake;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Clawbot.Api.Endpoints;
 
 public static partial class WebhookEndpoints
 {
-    [LoggerMessage(EventId = 3001, Level = LogLevel.Warning,
-        Message = "Webhook HMAC rejected for tenant {TenantSlug} from {Ip}")]
-    private static partial void LogHmacRejected(ILogger logger, string tenantSlug, string ip);
+    private const int MaxBodyBytes = 1_048_576;
+    private const int ClientClosedRequestStatusCode = 499;
+    private static readonly TimeSpan BodyReadTimeout = TimeSpan.FromSeconds(10);
+
+    [LoggerMessage(EventId = 3101, Level = LogLevel.Warning,
+        Message = "Pancake webhook rejected (token or source IP) from {Ip}")]
+    private static partial void LogRejected(ILogger logger, string ip);
+
+    [LoggerMessage(EventId = 3102, Level = LogLevel.Error,
+        Message = "Pancake webhook processing failed")]
+    private static partial void LogProcessingFailed(ILogger logger, Exception ex);
 
     public static IEndpointRouteBuilder MapWebhooks(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/webhooks/pancake/{tenantSlug}", async (
-            string tenantSlug,
+        // Một URL cho mọi tài khoản Pancake. Pancake chỉ chấp nhận 200 và tự tắt webhook khi lỗi nhiều,
+        // nên qua xác thực là luôn 200; nhận cả GET cho nút "Verify and Save".
+        app.MapMethods("/webhooks/pancake/{token}", [HttpMethods.Get, HttpMethods.Post], async (
+            string token,
             HttpRequest req,
-            IChannelAdapter adapter,
-            IChannelMessageIngestor ingestor,
-            AppDbContext db,
-            ILoggerFactory loggerFactory,
-            CancellationToken ct) =>
+            IOptionsSnapshot<PancakeWebhookOptions> options,
+            IPancakeWebhookHandler handler,
+            ILoggerFactory loggerFactory) =>
         {
             var logger = loggerFactory.CreateLogger("WebhookEndpoints");
-            using var reader = new StreamReader(req.Body);
-            var body = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
-            var headers = req.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase);
-
-            var tenant = await db.Tenants
-                .IgnoreQueryFilters()
-                .Where(t => t.Slug == tenantSlug)
-                .Select(t => new { t.Id })
-                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-            if (tenant is null) return Results.NotFound(new { error = "tenant not found" });
-
-            var ok = await adapter.VerifyWebhookSignatureAsync(tenant.Id, body, headers, ct).ConfigureAwait(false);
-            if (!ok)
+            if (!PancakeWebhookGuard.IsAuthorized(token, req.HttpContext, options.Value))
             {
-                var ip = req.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-                LogHmacRejected(logger, tenantSlug, ip);
-
-                db.AuditLogs.Add(AuditLog.Create(
-                    tenantId: tenant.Id,
-                    userId: null,
-                    action: "webhook.hmac.reject",
-                    resourceType: "webhook",
-                    resourceId: null,
-                    occurredAt: DateTimeOffset.UtcNow,
-                    diffJson: $"{{\"tenant_slug\":\"{tenantSlug}\",\"reason\":\"hmac_mismatch\"}}",
-                    ip: req.HttpContext.Connection.RemoteIpAddress,
-                    userAgent: req.Headers.UserAgent.ToString()));
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-
-                return Results.Unauthorized();
+                var ip = PancakeWebhookGuard.ResolveClientIp(req.HttpContext, options.Value.TrustedProxyCount)?.ToString() ?? "unknown";
+                LogRejected(logger, ip);
+                return Results.NotFound();
             }
 
-            var messages = await adapter.ParseAsync(body, ct).ConfigureAwait(false);
-            foreach (var msg in messages)
+            if (HttpMethods.IsPost(req.Method))
             {
-                var result = await ingestor.IngestAsync(tenant.Id, msg, ct).ConfigureAwait(false);
-                if (!result.Deduplicated
-                    && result.MessageId is { } messageId
-                    && string.Equals(msg.MessageType, "comment", StringComparison.OrdinalIgnoreCase))
+                if (req.ContentLength is > MaxBodyBytes)
                 {
-                    BackgroundJob.Enqueue<CommentAutoReplyJob>(
-                        j => j.RunAsync(tenant.Id, messageId, CancellationToken.None));
+                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                }
+
+                using var readCts = CancellationTokenSource.CreateLinkedTokenSource(req.HttpContext.RequestAborted);
+                readCts.CancelAfter(BodyReadTimeout);
+
+                string? body;
+                try
+                {
+                    body = await ReadBodyAsync(req.Body, MaxBodyBytes, readCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return Results.StatusCode(
+                        req.HttpContext.RequestAborted.IsCancellationRequested
+                            ? ClientClosedRequestStatusCode
+                            : StatusCodes.Status408RequestTimeout);
+                }
+                catch (BadHttpRequestException ex)
+                {
+                    return Results.StatusCode(
+                        ex.StatusCode is >= 400 and < 500
+                            ? ex.StatusCode
+                            : StatusCodes.Status400BadRequest);
+                }
+                catch (IOException)
+                {
+                    return Results.StatusCode(
+                        req.HttpContext.RequestAborted.IsCancellationRequested
+                            ? ClientClosedRequestStatusCode
+                            : StatusCodes.Status400BadRequest);
+                }
+
+                if (body is null)
+                {
+                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                }
+
+                try
+                {
+                    // Không dùng RequestAborted: Pancake timeout giữa chừng không được bỏ dở các tenant còn lại.
+                    await handler.HandleAsync(body, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    LogProcessingFailed(logger, ex);
                 }
             }
 
-            return Results.Accepted();
-        }).AllowAnonymous().RequireRateLimiting(RateLimitingExtensions.WebhookPolicy);
+            return Results.Ok();
+        })
+        .AllowAnonymous()
+        // Mọi webhook đi qua Gateway nên RemoteIpAddress dùng chung → rate limit theo IP sẽ chặn nhầm. Bảo vệ bằng token + IP.
+        .DisableRateLimiting();
 
         return app;
+    }
+
+    private static async Task<string?> ReadBodyAsync(Stream body, int maxBytes, CancellationToken ct)
+    {
+        await using var buffer = new MemoryStream(Math.Min(maxBytes, 64 * 1024));
+        var chunk = new byte[64 * 1024];
+        var total = 0;
+
+        while (true)
+        {
+            var maxToRead = Math.Min(chunk.Length, (maxBytes + 1) - total);
+            var read = await body.ReadAsync(chunk.AsMemory(0, maxToRead), ct).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            total += read;
+            if (total > maxBytes)
+            {
+                return null;
+            }
+
+            await buffer.WriteAsync(chunk.AsMemory(0, read), ct).ConfigureAwait(false);
+        }
+
+        buffer.Position = 0;
+        using var reader = new StreamReader(buffer, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return await reader.ReadToEndAsync(CancellationToken.None).ConfigureAwait(false);
     }
 }

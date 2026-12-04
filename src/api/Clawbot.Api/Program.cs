@@ -234,6 +234,8 @@ builder.Services.AddApiAgentServiceGrpcClients(
 // Poll connected inboxes in production too; only demo HTTP features depend on Demo.Mode.
 var demoOpts = builder.Configuration.GetSection(DemoOptions.Section).Get<DemoOptions>() ?? new DemoOptions();
 builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.Section));
+builder.Services.Configure<PancakeWebhookOptions>(
+    builder.Configuration.GetSection(PancakeWebhookOptions.SectionName));
 // Pancake authenticates with page_access_token in the query string. Disable framework HTTP
 // request logging for this named client so credentials never land in application logs.
 builder.Services.AddHttpClient("Pancake")
