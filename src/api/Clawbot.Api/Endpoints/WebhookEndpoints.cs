@@ -11,11 +11,11 @@ public static partial class WebhookEndpoints
     private const int ClientClosedRequestStatusCode = 499;
     private static readonly TimeSpan BodyReadTimeout = TimeSpan.FromSeconds(10);
 
-    [LoggerMessage(EventId = 3101, Level = LogLevel.Warning,
+    [LoggerMessage(EventId = 3001, Level = LogLevel.Warning,
         Message = "Pancake webhook rejected (token or source IP) from {Ip}")]
     private static partial void LogRejected(ILogger logger, string ip);
 
-    [LoggerMessage(EventId = 3102, Level = LogLevel.Error,
+    [LoggerMessage(EventId = 3002, Level = LogLevel.Error,
         Message = "Pancake webhook processing failed")]
     private static partial void LogProcessingFailed(ILogger logger, Exception ex);
 
