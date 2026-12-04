@@ -214,6 +214,8 @@ public sealed class PancakePageTokenServiceSqlServerTests
                         page_token_minted_at DATETIMEOFFSET NULL,
                         sender_id NVARCHAR(255) NULL,
                         is_active BIT NOT NULL,
+                        connection_status NVARCHAR(16) NULL,
+                        connection_status_at DATETIMEOFFSET NULL,
                         created_at DATETIMEOFFSET NOT NULL,
                         updated_at DATETIMEOFFSET NOT NULL,
                         deleted_at DATETIMEOFFSET NULL

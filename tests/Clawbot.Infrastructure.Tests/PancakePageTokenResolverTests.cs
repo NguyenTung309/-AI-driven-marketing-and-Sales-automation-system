@@ -144,6 +144,8 @@ public sealed class PancakePageTokenResolverTests
                     page_token_minted_at TEXT NULL,
                     sender_id TEXT NULL,
                     is_active INTEGER NOT NULL,
+                    connection_status TEXT NULL,
+                    connection_status_at TEXT NULL,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     deleted_at TEXT NULL
