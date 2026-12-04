@@ -202,6 +202,7 @@ public static class DependencyInjection
 
         services.AddCompetitorMonitor(); // Research-2: competitor feed scanner (typed HttpClient)
         services.AddScoped<IChannelMessageIngestor, ChannelMessageIngestor>();
+        services.AddScoped<Channels.Pancake.IPancakeWebhookHandler, Channels.Pancake.PancakeWebhookHandler>();
         services.AddScoped<IKpiAggregator, KpiAggregator>();
         services.AddScoped<ILeadDedupService, EfLeadDedupService>();
         services.AddScoped<IAssignmentPoolSource, EfAssignmentPoolSource>();

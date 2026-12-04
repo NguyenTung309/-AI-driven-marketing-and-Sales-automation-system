@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Clawbot.Infrastructure.Messaging;
 
-// Ingests channel messages published by PancakePollingService (and any future adapter path).
+// Ingests channel messages published by the Pancake webhook (PancakeWebhookHandler) and the Meta page webhook.
 // At-least-once delivery is safe: the ingestor dedups on external_message_id.
 // After ingesting an inbound customer message, KHÔNG trả lời ngay: chỉ đặt/reset đồng hồ debounce
 // (AiReplyDebouncer) — khách nhắn dồn nhiều tin thì hết cửa sổ AI mới trả lời MỘT lần cho cả khối
