@@ -4,18 +4,26 @@
 
 **Goal:** Một URL webhook `/webhooks/pancake/{token}` nhận mọi event từ mọi tài khoản Pancake, tự định tuyến theo `page_id` tới mọi tenant/inbox khớp, thay hoàn toàn polling.
 
-**Architecture:** nginx → Gateway (YARP anonymous, `X-Forwarded: Append`) → API endpoint. Endpoint kiểm token + IP (`PancakeWebhookGuard`), gọi `PancakeWebhookHandler`: parse envelope (`PancakeWebhookParser`), tìm Inbox theo `page_id` trên mọi tenant, publish `ChannelInboundMessageReceived` mỗi tenant (EF bus outbox → RabbitMQ); `ChannelInboundMessageConsumer` có sẵn (worker) ghi DB + hẹn AI auto-reply. `connect_status` cập nhật Inbox ngay. Luôn trả `200` khi xác thực đúng.
+**Architecture:** nginx -> Gateway -> token/IP guard -> handler -> await IBus.Publish -> RabbitMQ -> existing consumer -> DB/SignalR/AI. No SQL outbox in Pancake webhook ingress. connect_status is saved directly to SQL. Authenticated requests return 200, including publish failures (possible message loss).
 
-**Tech Stack:** .NET 8 / C# 12, ASP.NET Core minimal API, EF Core 8 + SQL Server 2022 (DDL thủ công trong `deploy/migrations/`), MassTransit + RabbitMQ (EF bus outbox có sẵn), YARP, nginx, xUnit + FluentAssertions.
+**Tech Stack:** .NET 8, EF Core + SQL Server, MassTransit/RabbitMQ direct publishing, YARP, nginx, xUnit.
 
 **Spec:** `docs/superpowers/specs/2026-12-04-pancake-unified-webhook-design.md`
 
 ## Global Constraints
 
+- D6 có ngoại lệ body vượt 1 MiB (413); Task 5 kiểm cả chunked. Task 3 validate IP sai/proxy âm; Task 6 chặn public API/Gateway và redact token trên access log/tracing. Test trước cutover.
+- Áp dụng đầy đủ SPEC §5.5–5.6. Giới hạn một attachment hiện có, giữ caption; không triển khai composer gửi media, history/reconciliation hay outbox cho webhook.
+- Execution order: batch A = Tasks 1-6 (webhook core); batch B = Tasks 7-10 (media, reconnect, AI, broker gate); batch C = Tasks 11-12 (remove polling, final verification). Complete batch B before Task 11.
+
+- Publish trực tiếp qua `IBus`, không tạo SQL outbox row cho webhook Pancake. Không xóa cấu hình/bảng outbox dùng bởi domain events, Meta hoặc luồng khác.
+- Ngân sách publish cho toàn bộ fan-out là 5 giây, dùng linked cancellation token. Broker lỗi: log tenant + external message ID, thử tenant sau khi còn thời gian; vẫn HTTP 200 theo D6. Không có cơ chế lưu bù khi publish thất bại; fan-out có thể thành công một phần.
+- Test handler dùng `IBus` giả; assertion publish dùng `Arg.Any<CancellationToken>()` vì handler tạo linked token. Bổ sung test lỗi một tenant, timeout và tenant khác vẫn được thử khi còn thời gian.
+- Bổ sung integration với RabbitMQ thật: consumer nhận tin dù nhánh messaging không gọi SaveChangesAsync và không tạo SQL outbox row. Kiểm tra broker ngừng/timeout vẫn kết thúc theo ngân sách publish, trả 200 và log đúng; không tuyên bố không mất tin khi broker lỗi.
 - DDL trong `deploy/migrations/` là nguồn schema; EF chỉ ánh xạ. Không `EnsureCreated`, không EF migration.
 - Script DDL: một `SqlCommand`, không `GO`, chạy lại an toàn (`IF COL_LENGTH(...) IS NULL`).
 - Không log token, path thật chứa token, nội dung tin, URL media.
-- Tin nhắn webhook đi qua RabbitMQ: publish `ChannelInboundMessageReceived` + `SaveChangesAsync` (bus outbox); không ghi tin trực tiếp trong request, không dùng Hangfire.
+- Await IBus.Publish directly (broker confirmation); do not use scoped IPublishEndpoint intercepted by UseBusOutbox. Messaging does not call SaveChangesAsync. Keep existing outbox configuration for other flows. No Hangfire fallback.
 - Xác thực đúng → luôn HTTP `200`. Sai token/IP hoặc token cấu hình < 32 ký tự → `404`.
 - IP Pancake mặc định: `203.171.22.6`. Section cấu hình: `Pancake:Webhook` (`Token`, `AllowedIps` chuỗi phân cách dấu phẩy, `TrustedProxyCount` mặc định `2`).
 - Xử lý `messaging` + `connect_status`; event khác chỉ log.
@@ -23,6 +31,10 @@
 - Branch: `feat/pancake-webhook`. Integration test (`ApiTestFactory`) cần SQL Server theo connection string trong `tests/Clawbot.Api.Tests/Integration/ApiTestFactory.cs`.
 
 ## File Map
+
+Review focus: missing binding (Task 10); media (Task 7); reconnect (Task 8); AI recovery/echo (Task 9); invalid IP/XFF/body (Tasks 3/5/6); shared-page policy (Task 10).
+
+File bổ sung của Tasks 7–10: `src/shared/Clawbot.Infrastructure/Channels/ChannelMessageIngestor.cs`, `src/frontend/clawbot-web/src/features/conversations/useInboxRealtime.ts`, `ConversationsPage.tsx` cùng thư mục; consumer/resumer/job hiện có chỉ sửa khi test chứng minh cần. File test được liệt kê riêng tại từng task.
 
 | File | Hành động | Trách nhiệm |
 |---|---|---|
@@ -44,6 +56,9 @@
 ---
 
 ### Task 1: Inbox connection status (DDL + domain + EF)
+
+- [ ] Add tests: missing connect_status timestamp cannot overwrite a recorded state; no prior event renders unknown.
+
 
 **Files:**
 - Create: `deploy/migrations/0126_inboxes_connection_status.sql`
@@ -277,7 +292,8 @@ public sealed class PancakeWebhookParserTests
 
         var msg = PancakeWebhookParser.ParseEnvelope(body)!.Message!;
 
-        msg.Text.Should().Be("https://cdn.example/p.jpg");
+        msg.Text.Should().BeEmpty();
+        msg.Metadata["attachment_url"].Should().Be("https://cdn.example/p.jpg");
         msg.Metadata["content_type"].Should().Be("photo");
     }
 
@@ -422,7 +438,8 @@ public static class PancakeWebhookParser
 
         var text = !string.IsNullOrWhiteSpace(m.Message) ? m.Message! : m.OriginalMessage ?? string.Empty;
         text = ApplyFirstAttachment(m.Attachments, meta, text);
-        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (string.IsNullOrWhiteSpace(m.Id)) return null;
+        if (string.IsNullOrWhiteSpace(text) && !meta.ContainsKey("attachment_url")) return null;
 
         // Docs có ví dụ conversation.type=INBOX nhưng post có dữ liệu: quyết định theo message.type.
         var isComment = string.Equals(m.Type ?? conv?.Type, "COMMENT", StringComparison.OrdinalIgnoreCase);
@@ -454,14 +471,25 @@ public static class PancakeWebhookParser
             case "photo":
             case "sticker":
                 meta["content_type"] = type;
-                return url ?? text;
+                if (Uri.TryCreate(url, UriKind.Absolute, out var imageUri)
+                    && (imageUri.Scheme == "https" || imageUri.Scheme == "http"))
+                    meta["attachment_url"] = imageUri.AbsoluteUri;
+                return text;
             case "document":
             case "audio":
             case "video":
                 meta["content_type"] = type;
-                if (!string.IsNullOrEmpty(url)) meta["attachment_url"] = url;
-                return name ?? type switch { "document" => "Tai lieu", "audio" => "Am thanh", _ => "Video" };
+                if (Uri.TryCreate(url, UriKind.Absolute, out var mediaUri)
+                    && (mediaUri.Scheme == "https" || mediaUri.Scheme == "http"))
+                    meta["attachment_url"] = mediaUri.AbsoluteUri;
+                return text;
             default:
+                if (Uri.TryCreate(url, UriKind.Absolute, out var otherUri)
+                    && (otherUri.Scheme == "https" || otherUri.Scheme == "http"))
+                {
+                    meta["content_type"] = "document";
+                    meta["attachment_url"] = otherUri.AbsoluteUri;
+                }
                 return text;
         }
     }
@@ -535,6 +563,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ---
 
 ### Task 3: PancakeWebhookOptions + PancakeWebhookGuard
+
+- [ ] Add RED/GREEN tests: nonempty invalid IP configuration and negative proxy count fail options validation; a truly empty allowlist alone disables IP checks.
+
 
 **Files:**
 - Create: `src/shared/Clawbot.Infrastructure/Channels/Pancake/PancakeWebhookOptions.cs`
@@ -656,7 +687,10 @@ public static class PancakeWebhookGuard
             .Select(s => IPAddress.TryParse(s, out var ip) ? Normalize(ip) : null)
             .OfType<IPAddress>()
             .ToHashSet();
-        if (allowed.Count == 0) return true;
+        if (string.IsNullOrWhiteSpace(options.AllowedIps)) return true;
+        var configured = options.AllowedIps.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (configured.Length == 0 || configured.Any(s => !IPAddress.TryParse(s, out _))) return false;
+        if (allowed.Count == 0 || options.TrustedProxyCount < 0) return false;
 
         var client = ResolveClientIp(ctx, options.TrustedProxyCount);
         return client is not null && allowed.Contains(client);
@@ -667,7 +701,8 @@ public static class PancakeWebhookGuard
     public static IPAddress? ResolveClientIp(HttpContext ctx, int trustedProxyCount)
     {
         ArgumentNullException.ThrowIfNull(ctx);
-        if (trustedProxyCount <= 0)
+        if (trustedProxyCount < 0) return null;
+        if (trustedProxyCount == 0)
             return ctx.Connection.RemoteIpAddress is { } remote ? Normalize(remote) : null;
 
         var entries = ctx.Request.Headers["X-Forwarded-For"].ToString()
@@ -695,7 +730,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ### Task 4: PancakeWebhookHandler (publish lên RabbitMQ)
 
-Handler không ghi tin vào DB. Mỗi tenant khớp `page_id` → `Publish(ChannelInboundMessageReceived)`; `UseBusOutbox` đệm vào `AppDbContext`, `SaveChangesAsync` ghi outbox bền vững, MassTransit relay lên RabbitMQ; `ChannelInboundMessageConsumer` có sẵn (worker) ingest vào DB + hẹn AI auto-reply. Thứ tự/khử song song nhờ `ConcurrentMessageLimit = 1`, retry nhờ `UseMessageRetry(1s, 5s, 15s)` của consumer. Comment do `CommentAutoReplyJob` (recurring scan có sẵn) trả lời — không enqueue riêng.
+Handler awaits IBus.Publish directly for each tenant. No SQL outbox and no SaveChangesAsync for messaging. Existing consumer handles persistence, retry and AI; recurring CommentAutoReplyJob handles comments.
 
 **Files:**
 - Create: `src/shared/Clawbot.Infrastructure/Channels/Pancake/PancakeWebhookHandler.cs`
@@ -704,10 +739,10 @@ Handler không ghi tin vào DB. Mỗi tenant khớp `page_id` → `Publish(Chann
 - Test: `tests/Clawbot.Api.Tests/Integration/PancakeWebhookHandlerTests.cs`
 
 **Interfaces:**
-- Consumes: `PancakeWebhookParser.ParseEnvelope` (Task 2), `Inbox.ApplyConnectionStatus` (Task 1), `MassTransit.IPublishEndpoint`, `ChannelInboundMessageReceived(Guid TenantId, ChannelMessage Message)` (`Clawbot.SharedKernel.Channels`), `IClock.UtcNow`.
-- Produces: `public interface IPancakeWebhookHandler { Task HandleAsync(string rawBody, CancellationToken ct); }` (scoped); `PancakeWebhookHandler(AppDbContext db, IPublishEndpoint publisher, IClock clock, ILogger<PancakeWebhookHandler> logger)`.
+- Consumes: `PancakeWebhookParser.ParseEnvelope` (Task 2), `Inbox.ApplyConnectionStatus` (Task 1), `MassTransit.IBus`, `ChannelInboundMessageReceived(Guid TenantId, ChannelMessage Message)` (`Clawbot.SharedKernel.Channels`), `IClock.UtcNow`.
+- Produces: `public interface IPancakeWebhookHandler { Task HandleAsync(string rawBody, CancellationToken ct); }` (scoped); `PancakeWebhookHandler(AppDbContext db, IBus publisher, IClock clock, ILogger<PancakeWebhookHandler> logger)`.
 
-- [ ] **Step 1: Write the failing tests** — dùng DB thật của `ApiTestFactory` (tìm inbox) + `IPublishEndpoint` giả (NSubstitute) để assert đúng message được publish, không phụ thuộc broker. `PancakeWebhookHandlerTests.cs`:
+- [ ] **Step 1: Write the failing tests** — dùng DB thật của `ApiTestFactory` (tìm inbox) + `IBus` giả (NSubstitute) để assert đúng message được publish, không phụ thuộc broker. `PancakeWebhookHandlerTests.cs`:
 
 ```csharp
 using Clawbot.Domain.Channels;
@@ -752,9 +787,9 @@ public sealed class PancakeWebhookHandlerTests : IClassFixture<ApiTestFactory>
         "post": null } }
     """;
 
-    private async Task<IPublishEndpoint> HandleAsync(string body)
+    private async Task<IBus> HandleAsync(string body)
     {
-        var publisher = Substitute.For<IPublishEndpoint>();
+        var publisher = Substitute.For<IBus>();
         using var scope = _factory.Services.CreateScope();
         var handler = new PancakeWebhookHandler(
             scope.ServiceProvider.GetRequiredService<AppDbContext>(),
@@ -864,10 +899,10 @@ public interface IPancakeWebhookHandler
 }
 
 // Một URL cho mọi tài khoản Pancake: định tuyến theo page_id tới MỌI Inbox active khớp (có thể nhiều tenant).
-// Tin nhắn → publish ChannelInboundMessageReceived (EF bus outbox → RabbitMQ) → ChannelInboundMessageConsumer ghi DB.
+// Pancake ingress publishes directly via IBus to RabbitMQ; existing consumer persists messages.
 public sealed partial class PancakeWebhookHandler(
     AppDbContext db,
-    IPublishEndpoint publisher,
+    IBus publisher,
     IClock clock,
     ILogger<PancakeWebhookHandler> logger) : IPancakeWebhookHandler
 {
@@ -900,22 +935,35 @@ public sealed partial class PancakeWebhookHandler(
         }
 
         if (envelope.EventType == "connect_status")
+        {
             ApplyConnectStatus(envelope, await LoadInboxesAsync(targets, ct).ConfigureAwait(false));
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
         else if (envelope.Message is { } message)
             await PublishPerTenantAsync(message, targets, ct).ConfigureAwait(false);
 
-        // UseBusOutbox đệm message đã publish trong AppDbContext; thiếu SaveChanges thì message không bao giờ lên broker.
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+
     }
 
     private async Task PublishPerTenantAsync(ChannelMessage message, IReadOnlyList<Target> targets, CancellationToken ct)
     {
+        using var publishTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        publishTimeout.CancelAfter(TimeSpan.FromSeconds(5));
         foreach (var target in targets.GroupBy(t => t.TenantId).Select(g => g.First()))
         {
             // Platform lấy từ Inbox đã kết nối, không đoán từ prefix page id → ingestor luôn khớp đúng inbox.
-            await publisher.Publish(
-                new ChannelInboundMessageReceived(target.TenantId, message with { Channel = target.Platform }),
-                ct).ConfigureAwait(false);
+            try
+            {
+                await publisher.Publish(
+                    new ChannelInboundMessageReceived(target.TenantId, message with { Channel = target.Platform }),
+                    publishTimeout.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Pancake direct publish failed for tenant {TenantId}, message {ExternalMessageId}",
+                    target.TenantId, message.Metadata.GetValueOrDefault("external_message_id"));
+            }
         }
     }
 
@@ -935,6 +983,7 @@ public sealed partial class PancakeWebhookHandler(
         var at = envelope.Timestamp ?? clock.UtcNow;
         foreach (var inbox in inboxes)
         {
+            if (envelope.Timestamp is null && inbox.ConnectionStatusAt is not null) continue;
             if (inbox.ApplyConnectionStatus(envelope.ConnectStatus, at))
                 LogConnectionStatus(logger, inbox.Id, envelope.ConnectStatus);
         }
@@ -982,6 +1031,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ---
 
 ### Task 5: Endpoint `/webhooks/pancake/{token}`
+
+- [ ] Add RED/GREEN tests: Content-Length and chunked body above 1 MiB return 413 before unbounded buffering; request read uses server timeout/cancellation.
+
 
 **Files:**
 - Rewrite: `src/api/Clawbot.Api/Endpoints/WebhookEndpoints.cs`
@@ -1170,6 +1222,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ### Task 6: Gateway, nginx, deploy wiring
 
+- [ ] Verify external clients cannot bypass nginx/Gateway to API; spoofed XFF fails. Verify nginx/Gateway/API/tracing redact the token path.
+
+
 **Files:**
 - Modify: `src/gateway/Clawbot.Gateway/appsettings.json` (route `pancake-webhook`, xóa `Gateway.Pancake`)
 - Delete: `src/gateway/Clawbot.Gateway/Middleware/PancakeHmacMiddleware.cs`
@@ -1288,7 +1343,51 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 7: Bỏ polling + cập nhật ChannelHealthService
+### Task 7: Inbound media persistence and realtime rendering
+
+**Files:** parser from Task 2, `src/shared/Clawbot.Infrastructure/Channels/ChannelMessageIngestor.cs`, existing InboxMessageEvent/DTO contracts if needed, `src/frontend/clawbot-web/src/features/conversations/ConversationsPage.tsx`; tests `tests/Clawbot.Infrastructure.Tests/PancakeWebhookMediaTests.cs`, `src/frontend/clawbot-web/e2e/inbox-webhook-media.spec.ts`.
+**Interfaces:** ChannelMessage metadata content_type/attachment_url/attachment_name; InboxMessageEvent.AttachmentUrl; SQL messages stores provider URLs, not media binaries or MinIO object keys. Preserve legacy Content URL fallback.
+
+- [ ] RED: real redacted webhook fixtures for photo/sticker/video/audio/file without text and caption+photo; preserve caption, map first attachment only, log omitted count without URLs. Reject missing external ID, unsafe URL and missing conversation ID.
+- [ ] RED: persistence allows media-only content through domain validation and PII redaction; DB and post-commit event retain URL. UI immediately renders caption/media, generic download link for unknown supported URL, codec fallback and unavailable state. Keep file name separate from caption; update DTO/event/frontend together if adding attachment name.
+- [ ] GREEN: extend current parser/ingestor/UI owners. Do not synthesize fake text for media-only messages. Do not download external media in backend or add MinIO in this task.
+- [ ] Verify: `dotnet test tests/Clawbot.Infrastructure.Tests --filter FullyQualifiedName~PancakeWebhookMediaTests`; frontend `npx playwright test e2e/inbox-webhook-media.spec.ts --config=playwright.config.mjs` and `npm run build`. Assert one DB row per message, URL and caption preserved; commit scoped changes.
+
+### Task 8: SignalR reconnect catches up from SQL
+
+**Files:** `src/frontend/clawbot-web/src/features/conversations/useInboxRealtime.ts`; tests `src/frontend/clawbot-web/e2e/inbox-webhook-reconnect.spec.ts`.
+**Interfaces:** existing conversation list/count/detail query keys; reconnect callback; server SQL queries. Depends on Task 7 media event compatibility; no Pancake history API.
+
+- [ ] RED: disconnect SignalR, commit text and media through webhook, reconnect. Assert list/count/active detail refresh, missing messages appear once with URL/caption, and no page reload is required.
+- [ ] GREEN: invalidate/refetch existing query keys on reconnect, preserving ID dedup; cleanup on unmount/logout prevents stale updates. Keep existing automatic reconnect behavior.
+- [ ] Verify: frontend `npx playwright test e2e/inbox-webhook-reconnect.spec.ts --config=playwright.config.mjs`; `npm run build`; commit scoped changes.
+
+### Task 9: AI scheduling recovery, owner echo and Sale handover
+
+**Files:** `src/shared/Clawbot.Infrastructure/Messaging/ChannelInboundMessageConsumer.cs`, existing AiAutoReplyResumer/debouncer/resume jobs only where proof fails; tests `tests/Clawbot.Infrastructure.Tests/PancakeWebhookRecoveryTests.cs`. Include existing outbound/ingestor owners only for an echo race reproduced by tests.
+**Interfaces:** existing ingestor result, AI scheduler/resumer and Sale send contracts; no new sending API/outbox.
+
+- [ ] RED: after message commit, fail scheduling then replay/recover. Trace existing sweeper first and assert one eventual reply without duplicate message. Media-only has no synthetic customer prose; owner echo and comments keep existing eligibility policy.
+- [ ] RED: owner echo arrives before and after Sale send response; assert one logical message, no AI response to owner, and handover pause respected. Tests use provider fake, never live customers.
+- [ ] GREEN: reuse sufficient recovery paths; otherwise extend responsible consumer/resumer and dedup owner. Do not rely on redelivery alone after business dedup skips scheduling. No new queue/service unless required by demonstrated invariant.
+- [ ] Verify: `dotnet test tests/Clawbot.Infrastructure.Tests --filter FullyQualifiedName~PancakeWebhookRecoveryTests`; run affected outbound/ingestor tests after any change. Record reply/provider call counts and commit scoped changes.
+
+### Task 10: Broker topology and cutover gate
+
+**Files:** `src/shared/Clawbot.Infrastructure/DependencyInjection.cs`, existing production compose/runbook and smoke scripts; tests `tests/Clawbot.Infrastructure.Tests/PancakeWebhookDeliveryTests.cs`; security checks owned by Tasks 3/5/6; status checks owned by Tasks 1/11.
+**Interfaces:** direct IBus.Publish; existing MassTransit inbound queue and RabbitMQ persistent volume; no new broker/service or outbox.
+
+- [ ] RED: real isolated broker fixture declares consumer topology before webhook activation. Stop worker, publish, restart worker and assert exactly one stored message; restart broker retaining volume and repeat. Assert confirmations enabled, durable queue/binding and persistent message. Report actual endpoint name from runtime configuration.
+- [ ] RED: broker unavailable/confirmation timeout returns 200 with tenant/message-ID log and no SQL outbox row. Partial fan-out retains successful tenants; lost confirmation/replay dedups without repeated AI response. Five seconds is initial publish budget only; verify vendor callback timeout via smoke before release.
+- [ ] GREEN: use existing queue declarations, add startup/deploy readiness check for binding before enabling webhook. Verify only one inbound consumer instance active if relying on ConcurrentMessageLimit=1; preserve outbox settings for unrelated flows.
+- [ ] Document error-queue alert, replay by tenant/message ID, retention and no-purge rule in existing production runbook. Shared-page fan-out retains current AI policy; list risk of multiple replies and require operator decision before enabling AI in multiple tenants on the same page. Use isolated pages or disabled AI for smoke; do not invent automatic tenant selection.
+- [ ] Verify: `dotnet test tests/Clawbot.Infrastructure.Tests --filter FullyQualifiedName~PancakeWebhookDeliveryTests`; run affected guard/endpoint tests, `git diff --check`. Record row/provider-call counts, broker/worker restart proof and redacted logs. Task 11 removes poller only after this gate passes; Task 12 full verification remains final. No deployment or live customer sends are authorized by this document.
+
+- [ ] Before Task 11, prove SPEC 8.1 media fixtures traverse webhook -> real broker -> SQL -> UI with poller disabled in test. Include Task 8 reconnect and Task 9 AI proof; distinguish unsupported provider capability from missing webhook coverage. Missing webhook coverage for currently supported media blocks cutover.
+
+### Task 11: Bỏ polling + cập nhật ChannelHealthService
+
+**Precondition bắt buộc:** Tasks 2/7/8/9/10 hoàn tất ma trận SPEC §8.1. Trước khi xóa file, tắt poller trong test và chứng minh ảnh/video/audio/file đi hết webhook → RabbitMQ → SQL → UI. Không dùng kết quả polling để chứng minh webhook. Capability vendor thiếu webhook là blocker; không âm thầm bỏ khả năng nhận media đang có.
 
 **Files:**
 - Delete: `src/api/Clawbot.Api/Services/PancakePollingService.cs`
@@ -1404,7 +1503,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 8: Verification toàn bộ + smoke thật
+### Task 12: Verification toàn bộ + smoke thật
 
 **Files:**
 - Modify: `.sdd/specs/17-webhook-realtime-inbox/PLAN.md` (một dòng ghi chú "thay thế một phần", trỏ tới spec này)
@@ -1439,7 +1538,7 @@ Expected: `-> 200`; tin `m_smoke_1` xuất hiện trong Inbox UI qua SignalR. Đ
   1. Deploy lên môi trường có HTTPS, đặt `Pancake__Webhook__Token`.
   2. Pancake → Subscription → Connections: bật webhook cho page cần nhận.
   3. Settings → Tools → Webhook: dán `https://<domain>/webhooks/pancake/<token>` → **Verify and Save** phải thành công.
-  4. Nhắn văn bản + gửi 1 ảnh vào 1 page Zalo và 1 page TikTok `ttm_`; comment 1 bài viết. Kiểm tra cả 3 vào đúng Inbox, ảnh hiển thị (xác nhận shape `attachments` — rủi ro mục 10 của spec).
+  4. Chạy ma trận SPEC §8.1: text/comment, ảnh không text, caption+ảnh, video, audio, file và sticker trên page Zalo/TikTok `ttm_` theo capability. Ghi fixture callback thực tế đã khử dữ liệu nhạy cảm; assert DB, realtime và reload/reconnect không trùng tin. Thực hiện khi poller tắt trong test; không đủ webhook coverage thì chưa cutover.
   5. Nhắn vào một page **khác** đã tick nhưng chưa dán URL riêng → xác nhận URL dùng chung cho cả gói hay theo từng page.
   6. Kiểm log: không có dòng chứa token; page chưa kết nối hiện warning EventId 9132.
 
