@@ -135,6 +135,7 @@ services:
       - PANCAKE_ACCESS_TOKEN=${PANCAKE_ACCESS_TOKEN:-}
       - PANCAKE_PAGE_ACCESS_TOKEN=${PANCAKE_PAGE_ACCESS_TOKEN:-}
       - PANCAKE_PAGE_ID=${PANCAKE_PAGE_ID:-}
+      - Pancake__Webhook__Token=${PANCAKE_WEBHOOK_TOKEN:-}
       - Meta__Graph__AppId=${Meta__Graph__AppId:-}
       - Meta__Graph__AppSecret=${Meta__Graph__AppSecret:-}
       - Meta__Graph__ConfigurationId=${Meta__Graph__ConfigurationId:-}
@@ -167,14 +168,13 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - ASPNETCORE_URLS=http://0.0.0.0:15873
-      # No fallback secret: an unset value must fail HMAC checks, not silently accept a published default.
-      - Gateway__Pancake__WebhookSecret=${PANCAKE_WEBHOOK_SECRET:-}
       # Must match clawbot-api's Jwt__SigningKey so the gateway can verify forwarded tokens.
       - Jwt__SigningKey=${JWT_SIGNING_KEY:?JWT_SIGNING_KEY is required}
       # Pancake tokens - doc tu file .env (cung thu muc)
       - PANCAKE_ACCESS_TOKEN=${PANCAKE_ACCESS_TOKEN:-}
       - PANCAKE_PAGE_ACCESS_TOKEN=${PANCAKE_PAGE_ACCESS_TOKEN:-}
       - PANCAKE_PAGE_ID=${PANCAKE_PAGE_ID:-}
+      - Pancake__Webhook__Token=${PANCAKE_WEBHOOK_TOKEN:-}
       - ReverseProxy__Clusters__backend__Destinations__backend/primary__Address=http://clawbot-api:15874
     depends_on:
       - clawbot-api

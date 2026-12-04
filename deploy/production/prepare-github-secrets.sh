@@ -130,7 +130,6 @@ AGENT_SERVICE_TLS_CERTIFICATE_PATH=$tls_dir/agentservice-grpc.pfx
 AGENT_SERVICE_TLS_CERTIFICATE_PASSWORD=$(cat "$pfx_password_file")
 AGENT_SERVICE_TLS_CA_CERTIFICATE_PATH=$tls_dir/agentservice-ca.pem
 ENCRYPTION_BASE64_KEY=$(openssl rand -base64 32 | tr -d '\n')
-PANCAKE_WEBHOOK_SECRET=$(random_alnum 40)
 CLAWBOT_RUNTIME_ENV_FILE=$config_root/runtime.env
 SEARXNG_SETTINGS_FILE=$config_root/searxng/settings.yml
 ENVEOF
@@ -139,9 +138,10 @@ chmod 0600 "$compose_env_file"
 # The runtime file carries provider credentials and the first-run administrator.
 # Placeholders are deliberate: the API refuses to start while they are unset.
 if [ ! -e "$runtime_env_file" ] || [ "$force" = true ]; then
-  cat > "$runtime_env_file" <<'RUNTIMEEOF'
+  cat > "$runtime_env_file" <<RUNTIMEEOF
 Bootstrap__InitialAdminEmail=REPLACE_WITH_ADMIN_EMAIL
 Bootstrap__InitialAdminPassword=REPLACE_WITH_STRONG_ADMIN_PASSWORD
+Pancake__Webhook__Token=$(openssl rand -hex 32)
 RUNTIMEEOF
   chmod 0600 "$runtime_env_file"
 fi

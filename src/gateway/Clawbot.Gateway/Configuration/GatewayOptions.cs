@@ -3,14 +3,7 @@ namespace Clawbot.Gateway.Configuration;
 
 public class GatewayOptions
 {
-    public PancakeOptions Pancake { get; set; } = new();
     public RateLimitOptions RateLimit { get; set; } = new();
-}
-
-
-public class PancakeOptions
-{
-    public string WebhookSecret { get; set; } = string.Empty;
 }
 
 

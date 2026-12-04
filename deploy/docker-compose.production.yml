@@ -215,7 +215,6 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://0.0.0.0:15873
       Gateway__ApiHealthUrl: http://api:15874/health/ready
-      Gateway__Pancake__WebhookSecret: ${PANCAKE_WEBHOOK_SECRET:?PANCAKE_WEBHOOK_SECRET is required}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY is required}
       ReverseProxy__Clusters__backend__Destinations__backend/primary__Address: http://api:15874
     networks: [backend, edge]

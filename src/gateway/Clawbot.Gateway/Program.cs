@@ -92,22 +92,19 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 
 // Configure HTTP request pipeline
-// Order matters: TraceId -> HMAC -> RateLimiter -> ReverseProxy
+// Order matters: TraceId -> RateLimiter -> Auth -> ReverseProxy
 
 // 1. TraceId middleware (first, always)
 app.UseMiddleware<TraceIdMiddleware>();
 
-// 2. HMAC validation middleware (before routing)
-app.UseMiddleware<PancakeHmacMiddleware>();
-
-// 3. Rate limiting
+// 2. Rate limiting
 app.UseRateLimiter();
 
-// 4. AuthN/AuthZ - verify JWT before proxying routes that declare an AuthorizationPolicy.
+// 3. AuthN/AuthZ - verify JWT before proxying routes that declare an AuthorizationPolicy.
 app.UseAuthentication();
 app.UseAuthorization();
 
-// 5. Gateway-local health endpoints (not proxied)
+// 4. Gateway-local health endpoints (not proxied)
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
 app.MapGet("/health/ready", async (IHttpClientFactory clients, IConfiguration configuration, CancellationToken ct) =>
 {
@@ -128,7 +125,7 @@ app.MapGet("/health/ready", async (IHttpClientFactory clients, IConfiguration co
     }
 }).AllowAnonymous();
 
-// 6. Map reverse proxy
+// 5. Map reverse proxy
 app.MapReverseProxy();
 
 app.Run();

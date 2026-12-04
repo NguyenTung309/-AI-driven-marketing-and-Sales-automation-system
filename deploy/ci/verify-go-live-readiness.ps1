@@ -183,7 +183,7 @@ function Test-PancakeReadiness {
     Test-RequiredEnv -Name "PANCAKE_PAGE_ID" -Purpose "Pancake page/account id"
     Test-RequiredEnv -Name "PANCAKE_TENANT_SLUG" -Purpose "tenant slug for live webhook URL"
     Test-RequiredEnv -Name "CLAWBOT_PUBLIC_BASE_URL" -Purpose "public ClawBot API base URL"
-    Test-RequiredEnv -Name "PANCAKE_WEBHOOK_SECRET" -Purpose "Pancake webhook secret" -Aliases @("Channels__Pancake__WebhookSecret", "Gateway__Pancake__WebhookSecret")
+    Test-RequiredEnv -Name "PANCAKE_WEBHOOK_TOKEN" -Purpose "Pancake webhook URL token (>= 32 chars)" -Aliases @("Pancake__Webhook__Token")
     Test-RequiredEnv -Name "PANCAKE_WEBHOOK_PAYLOAD" -Purpose "captured live Pancake comment webhook payload"
 }
 

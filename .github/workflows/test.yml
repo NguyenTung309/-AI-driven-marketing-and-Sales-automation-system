@@ -114,16 +114,10 @@ jobs:
       - name: Pancake Ops Script Dry Run
         shell: pwsh
         env:
-          PANCAKE_BASE_URL: https://pancake.vn/api/v1
-          PANCAKE_ACCESS_TOKEN: dry-run-access-token
-          PANCAKE_PAGE_ID: dry-run-page
-          PANCAKE_TENANT_SLUG: hoc-ba
           CLAWBOT_PUBLIC_BASE_URL: https://api.example.test
-          PANCAKE_WEBHOOK_SECRET: dry-run-webhook-secret
+          PANCAKE_WEBHOOK_TOKEN: dry-run-webhook-token-at-least-32-chars
           PANCAKE_WEBHOOK_PAYLOAD: '{"type":"COMMENT","message":"dry run","post_id":"post-1","comment_id":"comment-1"}'
-        run: |
-          ./deploy/pancake-webhook-subscribe.ps1 -DryRun
-          ./deploy/pancake-webhook-replay.ps1 -DryRun
+        run: ./deploy/pancake-webhook-replay.ps1 -DryRun
 
       - name: Go-live Readiness Report
         shell: pwsh
