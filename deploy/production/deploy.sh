@@ -554,6 +554,21 @@ printf '%s\n' 'Smoke checks passed; activating background processing on the cand
 docker compose --env-file "$compose_env" -f "$compose_file" up -d --wait --no-deps agentservice
 docker compose --env-file "$compose_env" -f "$compose_file" up -d --wait --no-deps api
 
+# A publish confirmation alone does not prove that RabbitMQ can route an inbound message.
+# The active API must have declared the durable receive queue and its message binding.
+inbound_queue=channel-inbound-message
+queue_state=$(docker exec "$rabbitmq_container" rabbitmqctl list_queues -q name durable consumers)
+printf '%s\n' "$queue_state" | awk -v expected="$inbound_queue" '
+  $1 == expected && $2 == "true" && $3 == 1 { found = 1 }
+  END { exit found ? 0 : 1 }
+' || { printf 'Inbound RabbitMQ queue %s is missing, not durable, or has an unexpected consumer count.\n' "$inbound_queue" >&2; exit 1; }
+binding_state=$(docker exec "$rabbitmq_container" rabbitmqctl list_bindings -q source_name destination_name)
+printf '%s\n' "$binding_state" | awk -v expected="$inbound_queue" '
+  $1 == expected && $2 == expected { endpoint_to_queue = 1 }
+  index($1, "ChannelInboundMessageReceived") > 0 && $2 == expected { message_to_endpoint = 1 }
+  END { exit endpoint_to_queue && message_to_endpoint ? 0 : 1 }
+' || { printf 'Inbound RabbitMQ queue %s has no message binding.\n' "$inbound_queue" >&2; exit 1; }
+
 run_smoke
 
 application_recovery_armed=false

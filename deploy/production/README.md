@@ -48,6 +48,14 @@ The current Compose contract uses `TrustServerCertificate=True` for the internal
 7. Start candidate services in dependency order, then run `smoke.sh`. A failed candidate is stopped before release-state handling. A failure before a committed migration/repair restores the prior application without recreating infrastructure. Once schema mutation commits, automatic application recovery is blocked because the prior binary may be incompatible; the deploy output gives the exact command for `restore-verified-backup.sh`, which verifies the retained backup, restores it, and restarts the current known-compatible release (or restores without app restart when none exists).
 8. Only after smoke succeeds, promote the candidate to `current`, then advance `previous`. Application-only rollback creates an immutable hybrid rollback release with current infrastructure and restored application images/runtime, then atomically makes that hybrid release `current`.
 
+## Pancake webhook broker gate
+
+The active API alone consumes `channel-inbound-message`; AgentService does not register that consumer. After activating the candidate, `deploy.sh` requires one consumer on the durable queue and a RabbitMQ exchange binding before promoting the release. A publisher confirmation proves RabbitMQ accepted a publish, but cannot prove that a message reached this queue. Keep the `rabbitmq_data` volume across broker restarts. Do not enable the Pancake callback until the real broker restart and worker restart delivery checks in the Superpowers Task 10 plan pass.
+
+Alert on any nonzero `channel-inbound-message_error` queue depth and on growing oldest-message age in `channel-inbound-message`. Investigate the original tenant and external message ID in the sanitized consumer/publish logs. After fixing the cause, replay selected error messages through the normal inbound consumer; verify the stored message count and completed AI replies before and after replay. Never purge the error queue during deployment. Retain queued message content under the same 30-day conversation-content policy and restrict RabbitMQ management access to operators.
+
+One Pancake page connected to multiple tenants receives one inbound event per tenant. Their separate AI policies may produce multiple replies to the same customer. Before enabling AI for such a page, the owner must decide which tenant may reply. Use a page isolated to one tenant, or disable AI on shared pages, for release smoke checks.
+
 ## Legacy database baseline
 
 `migrate.sh` refuses to touch a database that already contains application tables but has no `dbo.schema_migrations` history, because replaying numbered migrations over an existing schema is not safe. Adopting such a database is a one-time, reviewed operation performed before the first workflow deployment.

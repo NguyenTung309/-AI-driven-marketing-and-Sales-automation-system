@@ -122,6 +122,7 @@ public sealed class ChannelInboundMessageConsumerDefinition : ConsumerDefinition
 {
     public ChannelInboundMessageConsumerDefinition()
     {
+        EndpointName = "channel-inbound-message";
         ConcurrentMessageLimit = 1;
     }
 

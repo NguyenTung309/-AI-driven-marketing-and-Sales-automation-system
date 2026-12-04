@@ -38,7 +38,7 @@ namespace Clawbot.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration cfg)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration cfg, bool consumeInboundMessages = true)
     {
         services.AddHttpContextAccessor();
 
@@ -121,8 +121,10 @@ public static class DependencyInjection
             bus.AddConsumer<Messaging.LeadBecameWarmConsumer>();
             bus.AddConsumer<Messaging.LeadBecameCustomerConsumer>();
             bus.AddConsumer<Messaging.LeadReactivatedConsumer>();
-            // Chat inbound pipeline: polling publishes, this consumer ingests (ordered, retried)
-            bus.AddConsumer<Messaging.ChannelInboundMessageConsumer, Messaging.ChannelInboundMessageConsumerDefinition>();
+            // Only the API owns the inbound queue. Consumer concurrency is local to a host,
+            // so registering it in AgentService too would not serialize deliveries.
+            if (consumeInboundMessages)
+                bus.AddConsumer<Messaging.ChannelInboundMessageConsumer, Messaging.ChannelInboundMessageConsumerDefinition>();
 
             // WS1: transactional outbox - domain events published during SaveChanges enlist into
             // OutboxMessage within the same transaction, then relay to RabbitMQ (exactly-once,

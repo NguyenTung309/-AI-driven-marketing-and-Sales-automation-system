@@ -74,7 +74,7 @@ builder.Services.AddAuthorizationBuilder()
         .RequireAuthenticatedUser()
         .RequireClaim("client_id", AgentServiceAuthenticationOptions.ClientId));
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, consumeInboundMessages: false);
 builder.Services.AddClawbotTelemetry(builder.Configuration, "clawbot-agent");
 builder.Services.AddSingleton<AgentRegistry>(_ => DefaultAgentRegistry.Create());
 builder.Services.AddClawbotSkills(builder.Configuration);
