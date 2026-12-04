@@ -76,7 +76,10 @@ public sealed class PancakeChannelAdapter(
             // {page_id, event_type: "messaging", data: {conversation, message, post}} — khác hẳn
             // format events[] phía trên (giữ lại cho tích hợp cũ/test). Không parse được nhánh này
             // thì CommentAutoReplyJob không bao giờ chạy qua webhook.
-            return Task.FromResult<IReadOnlyList<ChannelMessage>>(ParseMessagingWebhook(rawBody));
+            return Task.FromResult<IReadOnlyList<ChannelMessage>>(
+                PancakeWebhookParser.ParseEnvelope(rawBody)?.Message is { } webhookMessage
+                    ? [webhookMessage]
+                    : Array.Empty<ChannelMessage>());
 
         var list = new List<ChannelMessage>(payload.Events.Count);
         foreach (var evt in payload.Events)
@@ -270,64 +273,6 @@ public sealed class PancakeChannelAdapter(
         return string.IsNullOrEmpty(parsed.Id) ? null : parsed.Id;
     }
 
-    private static ChannelMessage[] ParseMessagingWebhook(string rawBody)
-    {
-        PancakeMessagingWebhook? hook;
-        try { hook = JsonSerializer.Deserialize<PancakeMessagingWebhook>(rawBody, JsonOpts); }
-        catch (JsonException) { return Array.Empty<ChannelMessage>(); }
-
-        if (hook is null
-            || !string.Equals(hook.EventType, "messaging", StringComparison.OrdinalIgnoreCase)
-            || hook.Data?.Message is not { } m)
-            return Array.Empty<ChannelMessage>();
-
-        var conv = hook.Data.Conversation;
-        var pageId = hook.PageId ?? m.PageId ?? string.Empty;
-        var convId = conv?.Id ?? m.ConversationId ?? string.Empty;
-        var text = !string.IsNullOrWhiteSpace(m.Message) ? m.Message : m.OriginalMessage;
-        if (string.IsNullOrEmpty(convId) || string.IsNullOrWhiteSpace(text))
-            return Array.Empty<ChannelMessage>();
-
-        var senderId = m.From?.Id ?? string.Empty;
-        var meta = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["event_type"] = "messaging",
-        };
-        if (!string.IsNullOrEmpty(m.Id)) meta["external_message_id"] = m.Id;
-        if (!string.IsNullOrEmpty(pageId)) meta["page_id"] = pageId;
-        if (!string.IsNullOrEmpty(senderId)) meta["sender_id"] = senderId;
-        if (!string.IsNullOrEmpty(m.From?.Name)) meta["sender_name"] = m.From.Name;
-        // Page tự rep (echo) — cùng cờ is_owner như poller để ingestor set direction=out + khỏi auto-reply.
-        if (!string.IsNullOrEmpty(senderId) && string.Equals(senderId, pageId, StringComparison.Ordinal))
-            meta["is_owner"] = "true";
-
-        var isComment = string.Equals(m.Type, "COMMENT", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(conv?.Type, "COMMENT", StringComparison.OrdinalIgnoreCase);
-        var postId = hook.Data.Post?.Id ?? conv?.PostId;
-
-        return
-        [
-            new ChannelMessage(
-                Channel: PlatformFromPageId(pageId),
-                ExternalThreadId: string.IsNullOrEmpty(pageId) ? convId : $"{pageId}:{convId}",
-                ExternalUserId: senderId,
-                Text: text!,
-                SentAt: m.InsertedAt.HasValue ? new DateTimeOffset(m.InsertedAt.Value, TimeSpan.Zero) : DateTimeOffset.UtcNow,
-                Metadata: meta,
-                MessageType: isComment ? "comment" : "text",
-                ParentPostId: isComment ? postId : null),
-        ];
-    }
-
-    // Pancake prefix page id theo nền tảng (pzl_ zalo cá nhân, tt_ tiktok, ig_ instagram); FB page id thuần số.
-    private static string PlatformFromPageId(string pageId)
-    {
-        if (pageId.StartsWith("pzl_", StringComparison.OrdinalIgnoreCase)) return "zalo";
-        if (pageId.StartsWith("tt_", StringComparison.OrdinalIgnoreCase)) return "tiktok";
-        if (pageId.StartsWith("ig_", StringComparison.OrdinalIgnoreCase)) return "instagram";
-        return "facebook";
-    }
-
     private async Task<PancakeRuntimeConfig?> CurrentConfigAsync(CancellationToken ct)
     {
         var tenant = _tenants.Current;
@@ -382,38 +327,5 @@ public sealed class PancakeChannelAdapter(
         [property: JsonPropertyName("post_id")] string? PostId,
         [property: JsonPropertyName("sent_at")] DateTimeOffset? SentAt,
         [property: JsonPropertyName("avatar_url")] string? AvatarUrl);
-
-    // Format webhook chính thức của Pancake (event_type=messaging).
-    private sealed record PancakeMessagingWebhook(
-        [property: JsonPropertyName("page_id")] string? PageId,
-        [property: JsonPropertyName("event_type")] string? EventType,
-        [property: JsonPropertyName("data")] PancakeMessagingData? Data);
-
-    private sealed record PancakeMessagingData(
-        [property: JsonPropertyName("conversation")] PancakeWebhookConversation? Conversation,
-        [property: JsonPropertyName("message")] PancakeWebhookMessage? Message,
-        [property: JsonPropertyName("post")] PancakeWebhookPost? Post);
-
-    private sealed record PancakeWebhookConversation(
-        [property: JsonPropertyName("id")] string? Id,
-        [property: JsonPropertyName("type")] string? Type,
-        [property: JsonPropertyName("post_id")] string? PostId);
-
-    private sealed record PancakeWebhookMessage(
-        [property: JsonPropertyName("id")] string? Id,
-        [property: JsonPropertyName("conversation_id")] string? ConversationId,
-        [property: JsonPropertyName("page_id")] string? PageId,
-        [property: JsonPropertyName("message")] string? Message,
-        [property: JsonPropertyName("original_message")] string? OriginalMessage,
-        [property: JsonPropertyName("type")] string? Type,
-        [property: JsonPropertyName("inserted_at")] DateTime? InsertedAt,
-        [property: JsonPropertyName("from")] PancakeWebhookParty? From);
-
-    private sealed record PancakeWebhookParty(
-        [property: JsonPropertyName("id")] string? Id,
-        [property: JsonPropertyName("name")] string? Name);
-
-    private sealed record PancakeWebhookPost(
-        [property: JsonPropertyName("id")] string? Id);
 }
 
