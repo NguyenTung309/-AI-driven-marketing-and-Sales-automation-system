@@ -25,6 +25,8 @@ public sealed class InboxTests
         inbox.EncryptedWebhookSecret.Should().BeNull();
         inbox.TokenExpiresAt.Should().BeNull();
         inbox.PageTokenMintedAt.Should().BeNull();
+        inbox.ConnectionStatus.Should().BeNull();
+        inbox.ConnectionStatusAt.Should().BeNull();
         inbox.SenderId.Should().BeNull();
         inbox.DeletedAt.Should().BeNull();
     }
@@ -116,5 +118,71 @@ public sealed class InboxTests
         var act = () => inbox.Reconnect("Name", null!, DateTimeOffset.UtcNow);
 
         act.Should().Throw<ArgumentNullException>();
+    }
+
+    // ── ApplyConnectionStatus ─────────────────────────────────────────
+
+    [Fact]
+    public void ApplyConnectionStatus_FirstEvent_IsStored()
+    {
+        var inbox = Inbox.Create(Guid.NewGuid(), "Page", "zalo", "pzl_1");
+        var at = new DateTimeOffset(2026, 12, 4, 1, 0, 0, TimeSpan.Zero);
+
+        inbox.ApplyConnectionStatus("disconnected", at).Should().BeTrue();
+
+        inbox.ConnectionStatus.Should().Be("disconnected");
+        inbox.ConnectionStatusAt.Should().Be(at);
+    }
+
+    [Fact]
+    public void ApplyConnectionStatus_OlderEvent_IsIgnored()
+    {
+        var inbox = Inbox.Create(Guid.NewGuid(), "Page", "zalo", "pzl_1");
+        var newer = new DateTimeOffset(2026, 12, 4, 2, 0, 0, TimeSpan.Zero);
+        inbox.ApplyConnectionStatus("connected", newer);
+
+        inbox.ApplyConnectionStatus("disconnected", newer.AddMinutes(-5)).Should().BeFalse();
+
+        inbox.ConnectionStatus.Should().Be("connected");
+        inbox.ConnectionStatusAt.Should().Be(newer);
+    }
+
+    [Fact]
+    public void ApplyConnectionStatus_SameTimestamp_IsIgnored()
+    {
+        var inbox = Inbox.Create(Guid.NewGuid(), "Page", "zalo", "pzl_1");
+        var at = new DateTimeOffset(2026, 12, 4, 2, 0, 0, TimeSpan.Zero);
+        inbox.ApplyConnectionStatus("connected", at);
+
+        inbox.ApplyConnectionStatus("disconnected", at).Should().BeFalse();
+
+        inbox.ConnectionStatus.Should().Be("connected");
+        inbox.ConnectionStatusAt.Should().Be(at);
+    }
+
+    [Fact]
+    public void ApplyConnectionStatus_NewerEvent_Overwrites()
+    {
+        var inbox = Inbox.Create(Guid.NewGuid(), "Page", "zalo", "pzl_1");
+        var first = new DateTimeOffset(2026, 12, 4, 1, 0, 0, TimeSpan.Zero);
+        var second = first.AddMinutes(5);
+        inbox.ApplyConnectionStatus("disconnected", first);
+
+        inbox.ApplyConnectionStatus("connected", second).Should().BeTrue();
+
+        inbox.ConnectionStatus.Should().Be("connected");
+        inbox.ConnectionStatusAt.Should().Be(second);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("unknown")]
+    public void ApplyConnectionStatus_InvalidStatus_Throws(string status)
+    {
+        var inbox = Inbox.Create(Guid.NewGuid(), "Page", "zalo", "pzl_1");
+
+        var act = () => inbox.ApplyConnectionStatus(status, DateTimeOffset.UtcNow);
+
+        act.Should().Throw<ArgumentException>();
     }
 }

@@ -1144,6 +1144,8 @@ public sealed class InboxConfiguration : IEntityTypeConfiguration<Inbox>
         builder.Property(x => x.EncryptedWebhookSecret).HasColumnName("encrypted_webhook_secret");
         builder.Property(x => x.TokenExpiresAt).HasColumnName("token_expires_at");
         builder.Property(x => x.PageTokenMintedAt).HasColumnName("page_token_minted_at");
+        builder.Property(x => x.ConnectionStatus).HasColumnName("connection_status").HasMaxLength(16);
+        builder.Property(x => x.ConnectionStatusAt).HasColumnName("connection_status_at");
         builder.HasIndex(x => new { x.TenantId, x.Platform, x.ExternalPageId })
             .IsUnique()
             .HasFilter("[is_active] = 1 AND [deleted_at] IS NULL");

@@ -16,6 +16,9 @@ public sealed class Inbox : AggregateRoot<Guid>, ITenantOwned
     // Thời điểm token trang được cấp/nhập gần nhất. Tách khỏi UpdatedAt vì đổi tên hay
     // thay đổi vòng đời cũng ghi UpdatedAt, không phải lúc cấp token.
     public DateTimeOffset? PageTokenMintedAt { get; private set; }
+    // Trạng thái kết nối page ↔ nền tảng do webhook connect_status của Pancake báo ("connected"/"disconnected").
+    public string? ConnectionStatus { get; private set; }
+    public DateTimeOffset? ConnectionStatusAt { get; private set; }
     public string? SenderId { get; private set; }
     public bool IsActive { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
@@ -48,6 +51,18 @@ public sealed class Inbox : AggregateRoot<Guid>, ITenantOwned
     public void SetSenderId(string? senderId)
     {
         SenderId = senderId;
+    }
+
+    // Webhook có thể đến lệch thứ tự: chỉ ghi khi event mới hơn trạng thái đang lưu.
+    public bool ApplyConnectionStatus(string status, DateTimeOffset at)
+    {
+        if (status is not ("connected" or "disconnected"))
+            throw new ArgumentException($"Unsupported connection status '{status}'.", nameof(status));
+        if (ConnectionStatusAt is { } current && at <= current)
+            return false;
+        ConnectionStatus = status;
+        ConnectionStatusAt = at;
+        return true;
     }
 
     public void SetAccessToken(string encryptedToken, DateTimeOffset at)
