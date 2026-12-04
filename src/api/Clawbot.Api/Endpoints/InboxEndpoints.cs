@@ -520,6 +520,11 @@ public static class InboxEndpoints
 
         var senderUserId = Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
+        // Persist pending_send before calling the channel so an owner echo arriving before
+        // SendAsync returns is deduped by ChannelMessageIngestor.IsLocalOutboundEchoAsync.
+        var msg = conv.AppendMessage("out", "user", body.Content, body.ContentType, clock.UtcNow, senderUserId: senderUserId, status: "pending_send");
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
         string? channelMessageId;
         try
         {
@@ -528,14 +533,38 @@ public static class InboxEndpoints
         }
         catch (OperationCanceledException)
         {
+            msg.MarkSendFailed();
+            await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
         }
         catch (Exception)
         {
+            msg.MarkSendFailed();
+            await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
             return Results.BadRequest(new { error = "channel_send_failed", message = "Không thể gửi tin nhắn qua kênh kết nối." });
         }
-        // externalMessageId tu send response: poller dedup strict theo id, khong dua vao content-heuristic
-        var msg = conv.AppendMessage("out", "user", body.Content, body.ContentType, clock.UtcNow, senderUserId: senderUserId, externalMessageId: channelMessageId);
+
+        if (!string.IsNullOrEmpty(channelMessageId))
+        {
+            var existingEcho = await db.Messages
+                .FirstOrDefaultAsync(m => m.TenantId == tenant.TenantId
+                    && m.ConversationId == conv.Id
+                    && m.Id != msg.Id
+                    && m.ExternalMessageId == channelMessageId, ct)
+                .ConfigureAwait(false);
+            if (existingEcho is not null)
+            {
+                conv.DiscardMessage(msg);
+                db.Messages.Remove(msg);
+                msg = existingEcho;
+            }
+            else
+            {
+                msg.SetExternalMessageId(channelMessageId);
+            }
+        }
+        msg.MarkSent();
+
         // Handover: sale gui tay -> tam tat AI auto-reply. Khach nhan tiep sau N phut (tenant config, mac dinh 5)
         // thi AI tu bat lai va tra loi (QĐ user 2026-07-16). Sweep AiAutoReplyResumeJob lo case khach im luon.
         var resumeMinutes = await db.Tenants

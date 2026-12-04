@@ -37,22 +37,50 @@ public sealed partial class AiAutoReplyResumeJob(
             .Take(BatchLimit)
             .ToListAsync(ct).ConfigureAwait(false);
 
-        if (due.Count == 0)
-            return;
-
-        LogResuming(_logger, due.Count);
-
-        foreach (var item in due)
+        if (due.Count > 0)
         {
-            // Tracked (không AsNoTracking): TryResumeAiAutoReply -> SaveChanges bật lại cờ trước khi trả lời.
-            var conv = await _db.Conversations
-                .IgnoreQueryFilters()
-                .Where(c => c.Id == item.Id && c.TenantId == item.TenantId)
-                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-            if (conv is null || !conv.TryResumeAiAutoReply(now))
-                continue;
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            LogResuming(_logger, due.Count);
 
+            foreach (var item in due)
+            {
+                // Tracked (không AsNoTracking): TryResumeAiAutoReply -> SaveChanges bật lại cờ trước khi trả lời.
+                var conv = await _db.Conversations
+                    .IgnoreQueryFilters()
+                    .Where(c => c.Id == item.Id && c.TenantId == item.TenantId)
+                    .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                if (conv is null || !conv.TryResumeAiAutoReply(now))
+                    continue;
+                await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+                await _resumer.ReplyToHangingCustomerMessageAsync(item.TenantId, item.Id, ct).ConfigureAwait(false);
+            }
+        }
+
+        // Recover hanging inbound messages whose AI scheduling failed after commit (or lost in-memory debounce timer).
+        // 1-minute grace avoids racing with the 6-second AiReplyDebouncer window.
+        var hangingCutoff = now.AddMinutes(-1);
+        var hanging = await _db.Conversations
+            .IgnoreQueryFilters()
+            .Where(c => c.AiAutoReplyEnabled
+                && c.Status == "open"
+                && c.DeletedAt == null
+                && c.LastMessageAt != null
+                && c.LastMessageAt <= hangingCutoff)
+            .Where(c => _db.Messages
+                .IgnoreQueryFilters()
+                .Where(m => m.ConversationId == c.Id
+                    && m.TenantId == c.TenantId
+                    && !(m.Direction == "out" && m.Status == "blocked"))
+                .OrderByDescending(m => m.SentAt)
+                .Select(m => m.Direction)
+                .FirstOrDefault() == "in")
+            .OrderByDescending(c => c.LastMessageAt)
+            .Select(c => new { c.Id, c.TenantId })
+            .Take(BatchLimit)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        foreach (var item in hanging)
+        {
             await _resumer.ReplyToHangingCustomerMessageAsync(item.TenantId, item.Id, ct).ConfigureAwait(false);
         }
     }

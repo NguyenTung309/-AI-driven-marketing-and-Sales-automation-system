@@ -392,6 +392,141 @@ public sealed class InboxEndpointsTests : IClassFixture<ApiTestFactory>
         (await response.Content.ReadAsStringAsync()).Should().Contain("channel_send_failed");
     }
 
+    [Fact]
+    public async Task SendOutbound_OwnerEchoBeforeResponseCompletes_DeduplicatesToOneMessageAndPausesAi()
+    {
+        var tenantId = await GetAdminTenantIdAsync();
+        var convId = await SeedConversationAsync(tenantId);
+        const string text = "Chao anh, em ho tro minh nhe";
+        const string extId = "ext_sale_race_before_1";
+
+        using var customFactory = _factory.WithWebHostBuilder(b =>
+            b.ConfigureServices(services =>
+            {
+                services.AddSingleton<Clawbot.SharedKernel.Channels.IChannelAdapter>(sp =>
+                    new EchoSimulatingChannelAdapter(
+                        "facebook",
+                        extId,
+                        onInFlightAsync: async (tId, _, threadId, sentText, ct) =>
+                        {
+                            using var scope = sp.CreateScope();
+                            var ingestor = scope.ServiceProvider.GetRequiredService<Clawbot.Infrastructure.Channels.IChannelMessageIngestor>();
+                            await ingestor.IngestAsync(tId, new Clawbot.SharedKernel.Channels.ChannelMessage(
+                                Channel: "facebook",
+                                ExternalThreadId: threadId,
+                                ExternalUserId: "page_1",
+                                Text: $"<div>{sentText}</div>",
+                                SentAt: DateTimeOffset.UtcNow,
+                                Metadata: new Dictionary<string, string>(StringComparer.Ordinal)
+                                {
+                                    ["external_message_id"] = extId,
+                                    ["page_id"] = "page_1",
+                                    ["sender_id"] = "page_1",
+                                    ["is_owner"] = "true",
+                                }), ct);
+                        }));
+            }));
+
+        using var authClient = await _factory.CreateAuthenticatedClientAsync();
+        var client = customFactory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = authClient.DefaultRequestHeaders.Authorization;
+
+        var response = await client.PostAsJsonAsync(
+            new Uri($"/api/inbox/conversations/{convId}/messages", UriKind.Relative),
+            new { content = text, contentType = "text" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var verifyScope = customFactory.Services.CreateScope();
+        var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var messages = await db.Messages.IgnoreQueryFilters()
+            .Where(m => m.ConversationId == convId && m.Direction == "out")
+            .ToListAsync();
+        messages.Should().ContainSingle();
+        messages[0].ExternalMessageId.Should().Be(extId);
+
+        var conv = await db.Conversations.IgnoreQueryFilters().SingleAsync(c => c.Id == convId);
+        conv.AiAutoReplyEnabled.Should().BeFalse();
+        conv.AiAutoReplyResumeAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task SendOutbound_OwnerEchoAfterResponseCompletes_DeduplicatesToOneMessageAndPausesAi()
+    {
+        var tenantId = await GetAdminTenantIdAsync();
+        var convId = await SeedConversationAsync(tenantId);
+        const string text = "Em gui thong tin san pham a";
+        const string extId = "ext_sale_race_after_1";
+
+        using var customFactory = _factory.WithWebHostBuilder(b =>
+            b.ConfigureServices(services =>
+            {
+                services.AddSingleton<Clawbot.SharedKernel.Channels.IChannelAdapter>(
+                    new EchoSimulatingChannelAdapter("facebook", extId));
+            }));
+
+        using var authClient = await _factory.CreateAuthenticatedClientAsync();
+        var client = customFactory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = authClient.DefaultRequestHeaders.Authorization;
+
+        var response = await client.PostAsJsonAsync(
+            new Uri($"/api/inbox/conversations/{convId}/messages", UriKind.Relative),
+            new { content = text, contentType = "text" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var echoScope = customFactory.Services.CreateScope())
+        {
+            var db0 = echoScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var conv0 = await db0.Conversations.IgnoreQueryFilters().SingleAsync(c => c.Id == convId);
+            var ingestor = echoScope.ServiceProvider.GetRequiredService<Clawbot.Infrastructure.Channels.IChannelMessageIngestor>();
+            await ingestor.IngestAsync(tenantId, new Clawbot.SharedKernel.Channels.ChannelMessage(
+                Channel: "facebook",
+                ExternalThreadId: conv0.ExternalThreadId,
+                ExternalUserId: "page_1",
+                Text: $"<div>{text}</div>",
+                SentAt: DateTimeOffset.UtcNow,
+                Metadata: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["external_message_id"] = extId,
+                    ["page_id"] = "page_1",
+                    ["sender_id"] = "page_1",
+                    ["is_owner"] = "true",
+                }));
+        }
+
+        using var verifyScope = customFactory.Services.CreateScope();
+        var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var messages = await db.Messages.IgnoreQueryFilters()
+            .Where(m => m.ConversationId == convId && m.Direction == "out")
+            .ToListAsync();
+        messages.Should().ContainSingle();
+        messages[0].ExternalMessageId.Should().Be(extId);
+
+        var conv = await db.Conversations.IgnoreQueryFilters().SingleAsync(c => c.Id == convId);
+        conv.AiAutoReplyEnabled.Should().BeFalse();
+        conv.AiAutoReplyResumeAt.Should().NotBeNull();
+    }
+
+    private sealed class EchoSimulatingChannelAdapter(
+        string name,
+        string messageId,
+        Func<Guid, string, string, string, CancellationToken, Task>? onInFlightAsync = null)
+        : Clawbot.SharedKernel.Channels.IChannelAdapter
+    {
+        public string Name => name;
+        public Task<bool> VerifyWebhookSignatureAsync(Guid tenantId, string rawBody, IReadOnlyDictionary<string, string> headers, CancellationToken ct = default) =>
+            Task.FromResult(true);
+        public Task<IReadOnlyList<Clawbot.SharedKernel.Channels.ChannelMessage>> ParseAsync(string rawBody, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Clawbot.SharedKernel.Channels.ChannelMessage>>([]);
+        public async Task<string?> SendAsync(Guid tenantId, string platform, string externalThreadId, string text, CancellationToken ct = default)
+        {
+            if (onInFlightAsync is not null)
+                await onInFlightAsync(tenantId, platform, externalThreadId, text, ct);
+            return messageId;
+        }
+    }
+
     // ------------------------------------------------------------------
     // Retry failed message
     // ------------------------------------------------------------------

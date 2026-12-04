@@ -32,15 +32,12 @@ public sealed partial class ChannelInboundMessageConsumer(
         var result = await _ingestor.IngestAsync(msg.TenantId, msg.Message, context.CancellationToken).ConfigureAwait(false);
         LogIngested(_logger, msg.Message.ExternalThreadId, result.ConversationId, result.Deduplicated);
 
-        if (!result.Deduplicated)
-        {
-            await TryScheduleAutoReplyAsync(msg, result.ConversationId, context.CancellationToken).ConfigureAwait(false);
-        }
+        await TryScheduleAutoReplyAsync(msg, result.ConversationId, result.Deduplicated, context.CancellationToken).ConfigureAwait(false);
     }
 
-    // Best-effort: a scheduling failure must not fail the ingest (throwing would redeliver the message,
-    // the ingest would dedup, and the reply would never be retried anyway).
-    private async Task TryScheduleAutoReplyAsync(ChannelInboundMessageReceived msg, Guid conversationId, CancellationToken ct)
+    // Best-effort: a scheduling failure must not fail the ingest. On deduped replays, still check
+    // whether a trailing customer message is hanging (e.g. previous scheduling failed after commit).
+    private async Task TryScheduleAutoReplyAsync(ChannelInboundMessageReceived msg, Guid conversationId, bool deduplicated, CancellationToken ct)
     {
         // Comment thread: chat auto-reply gửi reply_inbox là SAI ngữ nghĩa (phải reply_comment/private_replies)
         // — CommentAutoReplyJob (scan định kỳ) lo loại này.
@@ -74,6 +71,21 @@ public sealed partial class ChannelInboundMessageConsumer(
                     return;
                 await _db.SaveChangesAsync(ct).ConfigureAwait(false);
                 LogAutoReplyResumed(_logger, conversationId);
+            }
+
+            if (deduplicated)
+            {
+                var latestDirection = await _db.Messages
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(m => m.ConversationId == conversationId
+                        && m.TenantId == msg.TenantId
+                        && !(m.Direction == "out" && m.Status == "blocked"))
+                    .OrderByDescending(m => m.SentAt)
+                    .Select(m => m.Direction)
+                    .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                if (!string.Equals(latestDirection, "in", StringComparison.Ordinal))
+                    return;
             }
 
             // Các guard còn lại (pending-draft, khối tin treo, typing, notify) chạy lúc debounce fire
