@@ -23,7 +23,8 @@ public sealed record InboxMessageEvent(
     bool IsSynthetic = false,
     // Trạng thái hội thoại SAU khi ghi tin nhắn. FE dùng để biết hội thoại vừa được mở lại
     // (resolved/snoozed -> open) mà không phải gọi lại API. Null = producer cũ chưa gửi kèm.
-    string? ConversationStatus = null);
+    string? ConversationStatus = null,
+    string? AttachmentUrl = null);
 
 public sealed record InboxMessageStatusEvent(
     Guid ConversationId,

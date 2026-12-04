@@ -24,7 +24,7 @@ public sealed partial class PancakeWebhookHandler(
 
     public async Task HandleAsync(string rawBody, CancellationToken ct)
     {
-        var envelope = PancakeWebhookParser.ParseEnvelope(rawBody);
+        var envelope = PancakeWebhookParser.ParseEnvelope(rawBody, logger);
         if (envelope is null)
         {
             LogUnparseable(logger);

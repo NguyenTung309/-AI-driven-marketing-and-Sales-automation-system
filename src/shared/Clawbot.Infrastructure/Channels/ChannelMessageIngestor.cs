@@ -123,7 +123,8 @@ public sealed partial class ChannelMessageIngestor(
             SenderDisplayName: msg.SenderDisplayName,
             SenderAvatarUrl: msg.SenderAvatarUrl,
             InboxId: conversation.InboxId,
-            ConversationStatus: conversation.Status), ct).ConfigureAwait(false);
+            ConversationStatus: conversation.Status,
+            AttachmentUrl: msg.AttachmentUrl), ct).ConfigureAwait(false);
 
         return new IngestResult(conversation.Id, msg.Id, false);
     }

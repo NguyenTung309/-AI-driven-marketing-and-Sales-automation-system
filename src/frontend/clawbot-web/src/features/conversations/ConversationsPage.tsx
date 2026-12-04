@@ -269,6 +269,178 @@ function messageDeliveryLabel(message: InboxMessage, outbound: boolean, byAi: bo
   return outbound ? " - Đã gửi" : "";
 }
 
+function toSafeHttpUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function MediaUnavailable({ label, url }: { readonly label: string; readonly url: string | null }) {
+  return (
+    <div
+      data-testid="media-unavailable"
+      className="flex items-center gap-2 rounded-lg border border-outline bg-surface px-2.5 py-1.5 text-label-sm text-on-surface-variant"
+    >
+      <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-error">broken_image</span>
+      <span>{label}</span>
+      {url && (
+        <a href={url} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+          Mở / Tải về
+        </a>
+      )}
+    </div>
+  );
+}
+
+function MessageContent({ message }: { readonly message: InboxMessage }) {
+  const [mediaFailed, setMediaFailed] = useState(false);
+  const isImageLike = message.contentType === "photo" || message.contentType === "sticker";
+  const safeAttachmentUrl = toSafeHttpUrl(message.attachmentUrl);
+  const legacyContentUrl = isImageLike && !message.attachmentUrl ? toSafeHttpUrl(message.content) : null;
+  const mediaUrl = safeAttachmentUrl ?? legacyContentUrl;
+  const caption = legacyContentUrl ? "" : message.content;
+
+  useEffect(() => {
+    setMediaFailed(false);
+  }, [mediaUrl]);
+
+  const captionNode = caption.trim() ? (
+    <p className="mt-1.5 whitespace-pre-wrap break-words text-body-md text-on-surface">{caption}</p>
+  ) : null;
+
+  if (message.contentType === "photo") {
+    return (
+      <div>
+        {mediaUrl && !mediaFailed ? (
+          <img
+            src={mediaUrl}
+            alt={caption.trim() || "Ảnh đính kèm"}
+            className="max-h-48 rounded-lg object-cover"
+            onError={() => setMediaFailed(true)}
+          />
+        ) : (
+          <MediaUnavailable label="Ảnh không khả dụng" url={mediaUrl} />
+        )}
+        {captionNode}
+      </div>
+    );
+  }
+
+  if (message.contentType === "sticker") {
+    return (
+      <div>
+        {mediaUrl && !mediaFailed ? (
+          <img
+            src={mediaUrl}
+            alt="Sticker"
+            className="max-h-24 object-contain"
+            onError={() => setMediaFailed(true)}
+          />
+        ) : (
+          <MediaUnavailable label="Sticker không khả dụng" url={mediaUrl} />
+        )}
+        {captionNode}
+      </div>
+    );
+  }
+
+  if (message.contentType === "video") {
+    return (
+      <div>
+        {mediaUrl && !mediaFailed ? (
+          <div className="flex flex-col gap-1">
+            <video
+              controls
+              src={mediaUrl}
+              className="max-h-48 rounded-lg"
+              onError={() => setMediaFailed(true)}
+            >
+              Trình duyệt không hỗ trợ phát video.
+            </video>
+            <a href={mediaUrl} target="_blank" rel="noopener noreferrer" className="text-label-sm text-primary underline">
+              Mở / Tải video
+            </a>
+          </div>
+        ) : (
+          <MediaUnavailable label="Video không khả dụng" url={mediaUrl} />
+        )}
+        {captionNode}
+      </div>
+    );
+  }
+
+  if (message.contentType === "audio") {
+    return (
+      <div>
+        {mediaUrl && !mediaFailed ? (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <span aria-hidden="true" className="material-symbols-outlined text-[20px] text-secondary">headphones</span>
+              <audio controls src={mediaUrl} className="max-w-[200px]" onError={() => setMediaFailed(true)} />
+            </div>
+            <a href={mediaUrl} target="_blank" rel="noopener noreferrer" className="text-label-sm text-primary underline">
+              Mở / Tải âm thanh
+            </a>
+          </div>
+        ) : (
+          <MediaUnavailable label="Âm thanh không khả dụng" url={mediaUrl} />
+        )}
+        {captionNode}
+      </div>
+    );
+  }
+
+  if (message.contentType === "document") {
+    return (
+      <div>
+        {mediaUrl ? (
+          <div className="flex items-center gap-2 rounded-lg border border-outline bg-surface p-2">
+            <span aria-hidden="true" className="material-symbols-outlined text-[20px] text-secondary">description</span>
+            <span className="text-body-md text-on-surface">{caption.trim() || "Tài liệu đính kèm"}</span>
+            <a href={mediaUrl} target="_blank" rel="noopener noreferrer" className="ml-1 text-label-sm text-primary underline">
+              Tải về
+            </a>
+          </div>
+        ) : (
+          <>
+            <MediaUnavailable label="Tài liệu không khả dụng" url={null} />
+            {captionNode}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (message.contentType === "call_missed") {
+    return (
+      <div className="flex items-center gap-2 text-body-md text-on-surface-variant">
+        <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-error">call_missed</span>
+        {message.content}
+      </div>
+    );
+  }
+
+  if (mediaUrl) {
+    return (
+      <div>
+        <div className="flex items-center gap-2 rounded-lg border border-outline bg-surface p-2">
+          <span aria-hidden="true" className="material-symbols-outlined text-[20px] text-secondary">attach_file</span>
+          <a href={mediaUrl} target="_blank" rel="noopener noreferrer" className="text-label-sm text-primary underline">
+            Tải tệp đính kèm
+          </a>
+        </div>
+        {captionNode}
+      </div>
+    );
+  }
+
+  return <p className="whitespace-pre-wrap break-words text-body-md text-on-surface">{message.content}</p>;
+}
+
 function MessageBubble({
   message,
   contactAvatarUrl,
@@ -317,37 +489,7 @@ function MessageBubble({
             ? (message.senderDisplayName ?? (byAi ? "AI Agent" : message.senderType === "system" ? "Hệ thống" : "Nhân viên"))
             : (message.senderDisplayName ?? contactDisplayName ?? "Khách hàng")}
         </div>
-        {message.contentType === "photo" && (message.attachmentUrl || message.content) ? (
-          <img src={message.attachmentUrl || message.content} alt="Anh dinh kem" className="max-h-48 rounded-lg object-cover" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-        ) : message.contentType === "sticker" && message.content ? (
-          <img src={message.content} alt="Sticker" className="max-h-24 object-contain" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-        ) : message.contentType === "document" ? (
-          <div className="flex items-center gap-2 rounded-lg border border-outline bg-surface p-2">
-            <span aria-hidden="true" className="material-symbols-outlined text-[20px] text-secondary">description</span>
-            <span className="text-body-md text-on-surface">{message.content}</span>
-            {message.attachmentUrl && (
-              <a href={message.attachmentUrl} target="_blank" rel="noopener noreferrer" className="text-label-sm text-primary underline ml-1">Tai ve</a>
-            )}
-          </div>
-        ) : message.contentType === "video" && message.attachmentUrl ? (
-          <video controls src={message.attachmentUrl} className="max-h-48 rounded-lg" />
-        ) : message.contentType === "audio" ? (
-          <div className="flex items-center gap-2">
-            <span aria-hidden="true" className="material-symbols-outlined text-[20px] text-secondary">headphones</span>
-            {message.attachmentUrl ? (
-              <audio controls src={message.attachmentUrl} className="max-w-[200px]" />
-            ) : (
-              <span className="text-body-md text-on-surface">Am thanh</span>
-            )}
-          </div>
-        ) : message.contentType === "call_missed" ? (
-          <div className="flex items-center gap-2 text-body-md text-on-surface-variant">
-            <span aria-hidden="true" className="material-symbols-outlined text-[18px] text-error">call_missed</span>
-            {message.content}
-          </div>
-        ) : (
-          <p className="whitespace-pre-wrap break-words text-body-md text-on-surface">{message.content}</p>
-        )}
+        <MessageContent message={message} />
         <span
           role="status"
           aria-live="polite"

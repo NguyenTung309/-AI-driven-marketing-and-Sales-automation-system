@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Clawbot.SharedKernel.Channels;
+using Microsoft.Extensions.Logging;
 
 namespace Clawbot.Infrastructure.Channels.Pancake;
 
@@ -13,11 +14,11 @@ public sealed record PancakeWebhookEnvelope(
 
 // Format webhook của Pancake (developer.pancake.biz/webhook): {event_type, page_id, timestamp?, data{...}}.
 // Chỉ đọc các trường cần; các trường kiểu lỏng (read_watermarks object/array/null, post.attachments) không deserialize.
-public static class PancakeWebhookParser
+public static partial class PancakeWebhookParser
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
 
-    public static PancakeWebhookEnvelope? ParseEnvelope(string rawBody)
+    public static PancakeWebhookEnvelope? ParseEnvelope(string rawBody, ILogger? logger = null)
     {
         if (string.IsNullOrWhiteSpace(rawBody)) return null;
 
@@ -29,7 +30,7 @@ public static class PancakeWebhookParser
         var eventType = payload.EventType.Trim().ToLowerInvariant();
         var pageId = string.IsNullOrWhiteSpace(payload.PageId) ? payload.Data?.PageId : payload.PageId;
         DateTimeOffset? timestamp = payload.Timestamp is { } ts ? DateTimeOffset.FromUnixTimeSeconds(ts) : null;
-        var message = eventType == "messaging" ? MapMessage(payload, pageId) : null;
+        var message = eventType == "messaging" ? MapMessage(payload, pageId, logger) : null;
 
         return new PancakeWebhookEnvelope(eventType, pageId, timestamp, payload.Data?.ConnectStatus, message);
     }
@@ -44,21 +45,30 @@ public static class PancakeWebhookParser
         return "facebook";
     }
 
-    private static ChannelMessage? MapMessage(Payload payload, string? pageIdOrNull)
+    private static ChannelMessage? MapMessage(Payload payload, string? pageIdOrNull, ILogger? logger)
     {
         if (payload.Data?.Message is not { } m) return null;
         var conv = payload.Data.Conversation;
         var pageId = pageIdOrNull ?? m.PageId ?? string.Empty;
         var convId = conv?.Id ?? m.ConversationId ?? string.Empty;
-        if (string.IsNullOrEmpty(convId)) return null;
+        if (string.IsNullOrWhiteSpace(convId))
+        {
+            if (logger is not null) LogSkippedMessage(logger, "missing_conversation_id");
+            return null;
+        }
+        if (string.IsNullOrWhiteSpace(m.Id))
+        {
+            if (logger is not null) LogSkippedMessage(logger, "missing_external_message_id");
+            return null;
+        }
 
         var senderId = m.From?.Id ?? string.Empty;
         var meta = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["event_type"] = "messaging",
             ["content_type"] = "text",
+            ["external_message_id"] = m.Id,
         };
-        if (!string.IsNullOrEmpty(m.Id)) meta["external_message_id"] = m.Id;
         if (!string.IsNullOrEmpty(pageId)) meta["page_id"] = pageId;
         if (!string.IsNullOrEmpty(senderId)) meta["sender_id"] = senderId;
         if (!string.IsNullOrEmpty(m.From?.Name)) meta["sender_name"] = m.From.Name;
@@ -70,8 +80,7 @@ public static class PancakeWebhookParser
         if (!string.IsNullOrEmpty(conv?.From?.Id)) meta["from_id"] = conv.From.Id;
 
         var text = !string.IsNullOrWhiteSpace(m.Message) ? m.Message! : m.OriginalMessage ?? string.Empty;
-        text = ApplyFirstAttachment(m.Attachments, meta, text);
-        if (string.IsNullOrWhiteSpace(m.Id)) return null;
+        text = ApplyFirstAttachment(m.Attachments, meta, text, logger);
         if (string.IsNullOrWhiteSpace(text) && !meta.ContainsKey("attachment_url")) return null;
 
         // Docs có ví dụ conversation.type=INBOX nhưng post có dữ liệu: quyết định theo message.type.
@@ -89,42 +98,59 @@ public static class PancakeWebhookParser
             ParentPostId: isComment ? postId : null);
     }
 
-    // Cùng quy tắc với đường polling cũ để UI hiển thị như trước.
-    private static string ApplyFirstAttachment(JsonElement? attachments, Dictionary<string, string> meta, string text)
+    // Giữ single-attachment contract: chỉ map attachment đầu tiên, không thay thế caption/text.
+    private static string ApplyFirstAttachment(JsonElement? attachments, Dictionary<string, string> meta, string text, ILogger? logger)
     {
         if (attachments is not { ValueKind: JsonValueKind.Array } arr || arr.GetArrayLength() == 0) return text;
+        if (arr.GetArrayLength() > 1 && logger is not null)
+            LogOmittedAttachments(logger, arr.GetArrayLength() - 1);
+
         var att = arr[0];
         if (att.ValueKind != JsonValueKind.Object) return text;
-        var type = ReadString(att, "type");
+        var type = ReadString(att, "type")?.Trim().ToLowerInvariant();
         var url = ReadString(att, "url");
+        var name = ReadString(att, "name") ?? ReadString(att, "file_name") ?? ReadString(att, "filename");
 
-        switch (type)
+        if (!TryGetSafeHttpUrl(url, out var safeUrl))
         {
-            case "photo":
-            case "sticker":
-                meta["content_type"] = type;
-                if (Uri.TryCreate(url, UriKind.Absolute, out var imageUri)
-                    && (imageUri.Scheme == "https" || imageUri.Scheme == "http"))
-                    meta["attachment_url"] = imageUri.AbsoluteUri;
-                return text;
-            case "document":
-            case "audio":
-            case "video":
-                meta["content_type"] = type;
-                if (Uri.TryCreate(url, UriKind.Absolute, out var mediaUri)
-                    && (mediaUri.Scheme == "https" || mediaUri.Scheme == "http"))
-                    meta["attachment_url"] = mediaUri.AbsoluteUri;
-                return text;
-            default:
-                if (Uri.TryCreate(url, UriKind.Absolute, out var otherUri)
-                    && (otherUri.Scheme == "https" || otherUri.Scheme == "http"))
-                {
-                    meta["content_type"] = "document";
-                    meta["attachment_url"] = otherUri.AbsoluteUri;
-                }
-                return text;
+            if (!string.IsNullOrWhiteSpace(url) && logger is not null)
+                LogUnsafeAttachmentUrl(logger, type ?? "unknown");
+            return text;
         }
+
+        meta["content_type"] = type switch
+        {
+            "photo" or "sticker" or "audio" or "video" => type,
+            "document" or "file" => "document",
+            _ => "document",
+        };
+        meta["attachment_url"] = safeUrl;
+        if (!string.IsNullOrWhiteSpace(name))
+            meta["attachment_name"] = name;
+
+        return text;
     }
+
+    private static bool TryGetSafeHttpUrl(string? url, out string safeUrl)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+        {
+            safeUrl = uri.AbsoluteUri;
+            return true;
+        }
+        safeUrl = string.Empty;
+        return false;
+    }
+
+    [LoggerMessage(EventId = 3101, Level = LogLevel.Warning, Message = "Skipping Pancake webhook message: {Reason}")]
+    private static partial void LogSkippedMessage(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 3102, Level = LogLevel.Warning, Message = "Pancake webhook message had {OmittedCount} omitted attachment(s); only first attachment is mapped")]
+    private static partial void LogOmittedAttachments(ILogger logger, int omittedCount);
+
+    [LoggerMessage(EventId = 3103, Level = LogLevel.Warning, Message = "Skipping unsafe_attachment_url for content_type {ContentType}")]
+    private static partial void LogUnsafeAttachmentUrl(ILogger logger, string contentType);
 
     private static string? ReadString(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
