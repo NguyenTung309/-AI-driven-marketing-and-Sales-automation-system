@@ -51,7 +51,8 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
             {
                 ["Clawbot:StartupMode"] = "passive",
                 ["ConnectionStrings:SqlServer"] =
-                    "Server=(local);Database=clawbot_test;Trusted_Connection=True;TrustServerCertificate=True",
+                    Environment.GetEnvironmentVariable("CLAWBOT_TEST_SQL_CONNECTION")
+                    ?? "Server=(local);Database=clawbot_test;Trusted_Connection=True;TrustServerCertificate=True",
                 ["AgentServiceAuthentication:SigningKey"] = AgentServiceKey,
                 ["Jwt:SigningKey"] = "test-public-jwt-signing-key-that-is-long-enough-1234567890",
                 ["AgentService:Url"] = "https://localhost:5001",
