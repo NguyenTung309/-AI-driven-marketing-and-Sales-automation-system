@@ -22,6 +22,8 @@
 
 **Gate vendor mới đối chiếu:** [RESEARCH](RESEARCH.md) xác nhận tài liệu webhook messaging chưa mô tả signature/HMAC và chưa chứng minh coverage page `pzl_`. Các yêu cầu HMAC bên dưới là thiết kế bảo mật nội bộ, **chưa phải bằng chứng tương thích vendor**. WH-01 phải xác minh callback/auth/challenge thật trước code/cutover; nếu vendor không hỗ trợ cơ chế đang giả định, cần review thiết kế/RFC theo Constitution, không bỏ auth để chạy. Không dùng tài liệu Pancake POS thay cho messaging.
 
+**Thay thế một phần 2026-12-04:** route `{tenantSlug}` + HMAC và `PancakePollingService` đã được thay bằng một URL `/webhooks/pancake/{token}` (token + IP `203.171.22.6`), định tuyến theo `page_id` qua mọi tenant — xem `docs/superpowers/specs/2026-12-04-pancake-unified-webhook-design.md`. History sync / reconciliation vẫn theo phase này.
+
 **Quyết định realtime đã chốt 2026-11-05:** một API instance active, khoảng 10 Sale; tái sử dụng SignalR + Redis Pub/Sub bridge hiện có, **không dùng Redis Backplane hoặc Redis Streams** trong phase này. [RFC-003](../../rfcs/003-single-api-signalr-redis-bridge.md) thay yêu cầu backplane vô điều kiện trước staging của ADR-004. [TRAFFIC](TRAFFIC.md) ghi topology, số đo và profile tải chưa chạy; quyết định thiết kế đã duyệt không phải bằng chứng runtime/capacity.
 
 ## Global Constraints
