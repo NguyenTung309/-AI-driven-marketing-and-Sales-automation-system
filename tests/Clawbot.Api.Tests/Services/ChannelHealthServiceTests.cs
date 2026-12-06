@@ -15,15 +15,18 @@ public sealed class ChannelHealthServiceTests
     {
         await using var fixture = await ChannelFixture.CreateAsync();
 
-        var service = new ChannelHealthService(fixture.Db);
+        var service = new ChannelHealthService(fixture.Db, WebhookOptions());
         var report = await service.GetPancakeAsync();
 
         report.Adapter.Should().Be("PancakeChannelAdapter");
         report.Status.Should().Be("degraded");
         report.TotalConfigs.Should().Be(0);
         report.ConfiguredTenants.Should().Be(0);
-        report.Checks.Should().HaveCount(3);
-        report.Checks.Should().OnlyContain(c => c.Status == "degraded");
+        report.Checks.Should().HaveCount(4);
+        report.Checks.Single(c => c.Name == "config").Status.Should().Be("degraded");
+        report.Checks.Single(c => c.Name == "outbound").Status.Should().Be("degraded");
+        report.Checks.Single(c => c.Name == "webhook").Status.Should().Be("ok");
+        report.Checks.Single(c => c.Name == "connection").Status.Should().Be("ok");
     }
 
     [Fact]
@@ -32,7 +35,7 @@ public sealed class ChannelHealthServiceTests
         await using var fixture = await ChannelFixture.CreateAsync();
         await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "hex", withSecret: true);
 
-        var service = new ChannelHealthService(fixture.Db);
+        var service = new ChannelHealthService(fixture.Db, WebhookOptions());
         var report = await service.GetPancakeAsync();
 
         report.Status.Should().Be("ok");
@@ -47,7 +50,7 @@ public sealed class ChannelHealthServiceTests
         await using var fixture = await ChannelFixture.CreateAsync();
         await fixture.SeedActiveAsync(withToken: false, algo: "hmac-sha256", encoding: "hex", withSecret: true);
 
-        var service = new ChannelHealthService(fixture.Db);
+        var service = new ChannelHealthService(fixture.Db, WebhookOptions());
         var report = await service.GetPancakeAsync();
 
         report.Status.Should().Be("degraded");
@@ -56,40 +59,43 @@ public sealed class ChannelHealthServiceTests
     }
 
     [Fact]
-    public async Task GetPancakeAsync_UnsupportedSignatureAlgo_WebhookDegraded()
+    public async Task GetPancakeAsync_ShortWebhookToken_WebhookDegraded()
     {
         await using var fixture = await ChannelFixture.CreateAsync();
-        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha512", encoding: "hex", withSecret: true);
+        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "hex", withSecret: true);
 
-        var service = new ChannelHealthService(fixture.Db);
-        var report = await service.GetPancakeAsync();
+        var report = await new ChannelHealthService(fixture.Db, WebhookOptions(token: "short")).GetPancakeAsync();
 
-        report.Checks.First(c => c.Name == "webhook").Status.Should().Be("degraded");
+        report.Checks.Single(c => c.Name == "webhook").Status.Should().Be("degraded");
         report.Status.Should().Be("degraded");
     }
 
     [Fact]
-    public async Task GetPancakeAsync_UnsupportedEncoding_WebhookDegraded()
+    public async Task GetPancakeAsync_EmptyWebhookToken_WebhookDegraded()
     {
         await using var fixture = await ChannelFixture.CreateAsync();
-        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "base64url", withSecret: true);
+        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "hex", withSecret: true);
 
-        var service = new ChannelHealthService(fixture.Db);
-        var report = await service.GetPancakeAsync();
+        var report = await new ChannelHealthService(fixture.Db, WebhookOptions(token: "")).GetPancakeAsync();
 
-        report.Checks.First(c => c.Name == "webhook").Status.Should().Be("degraded");
+        report.Checks.Single(c => c.Name == "webhook").Status.Should().Be("degraded");
+        report.Status.Should().Be("degraded");
     }
 
     [Fact]
-    public async Task GetPancakeAsync_Base64Encoding_WebhookOk()
+    public async Task GetPancakeAsync_DisconnectedInbox_ConnectionDegraded()
     {
         await using var fixture = await ChannelFixture.CreateAsync();
-        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "base64", withSecret: true);
+        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "hex", withSecret: true);
+        var inbox = Inbox.Create(Guid.NewGuid(), "Page", "zalo", "pzl_1");
+        inbox.ApplyConnectionStatus("disconnected", DateTimeOffset.UtcNow);
+        fixture.Db.Inboxes.Add(inbox);
+        await fixture.Db.SaveChangesAsync();
 
-        var service = new ChannelHealthService(fixture.Db);
-        var report = await service.GetPancakeAsync();
+        var report = await new ChannelHealthService(fixture.Db, WebhookOptions()).GetPancakeAsync();
 
-        report.Checks.First(c => c.Name == "webhook").Status.Should().Be("ok");
+        report.Checks.Single(c => c.Name == "connection").Status.Should().Be("degraded");
+        report.Status.Should().Be("degraded");
     }
 
     [Fact]
@@ -99,7 +105,7 @@ public sealed class ChannelHealthServiceTests
         await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "hex", withSecret: true);
         await fixture.SeedInactiveAsync();
 
-        var service = new ChannelHealthService(fixture.Db);
+        var service = new ChannelHealthService(fixture.Db, WebhookOptions());
         var report = await service.GetPancakeAsync();
 
         report.TotalConfigs.Should().Be(2);
@@ -107,17 +113,9 @@ public sealed class ChannelHealthServiceTests
         report.Status.Should().Be("ok");
     }
 
-    [Fact]
-    public async Task GetPancakeAsync_MissingWebhookSecret_WebhookDegraded()
-    {
-        await using var fixture = await ChannelFixture.CreateAsync();
-        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "hex", withSecret: false);
-
-        var service = new ChannelHealthService(fixture.Db);
-        var report = await service.GetPancakeAsync();
-
-        report.Checks.First(c => c.Name == "webhook").Status.Should().Be("degraded");
-    }
+    private static Microsoft.Extensions.Options.IOptions<Clawbot.Infrastructure.Channels.Pancake.PancakeWebhookOptions> WebhookOptions(
+        string token = "0123456789abcdef0123456789abcdef") =>
+        Microsoft.Extensions.Options.Options.Create(new Clawbot.Infrastructure.Channels.Pancake.PancakeWebhookOptions { Token = token });
 
     private sealed class ChannelFixture(SqliteConnection connection, AppDbContext db) : IAsyncDisposable
     {

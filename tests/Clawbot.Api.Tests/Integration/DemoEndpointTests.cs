@@ -11,7 +11,7 @@ namespace Clawbot.Api.Tests.Integration;
 
 /// <summary>
 /// /api/demo/*: module demo/simulation (ghi rõ trong DemoEndpoints "ingest thật đi đường
-/// PancakePollingService, không qua đây"). Chỉ test các nhánh sync/deterministic — config, HMAC
+/// webhook /webhooks/pancake/{token}, không qua đây"). Chỉ test các nhánh sync/deterministic — config, HMAC
 /// verify-URL, đọc trace, validation. Webhook POST xử lý nền qua Task.Run (fire-and-forget) và
 /// SSE streaming (/events) không nằm trong phạm vi — giá trị nghiệp vụ thấp, khó test ổn định.
 ///

@@ -97,7 +97,7 @@ public static partial class DemoEndpoints
         // Webhook demo gửi auto-reply đóng hộp thẳng qua Pancake API, bypass ChatAgent/review-gate —
         // tuyệt đối không để mở anonymous. Chỉ chạy khi Demo:AdminKey được cấu hình VÀ caller gửi đúng
         // X-Admin-Key; chưa cấu hình key thì coi như endpoint không tồn tại. Ingest thật đi đường
-        // PancakePollingService, không qua đây.
+        // webhook /webhooks/pancake/{token}, không qua đây.
         var adminKey = ctx.Request.Headers["X-Admin-Key"].FirstOrDefault();
         if (string.IsNullOrEmpty(options.AdminKey)
             || !string.Equals(adminKey, options.AdminKey, StringComparison.Ordinal))

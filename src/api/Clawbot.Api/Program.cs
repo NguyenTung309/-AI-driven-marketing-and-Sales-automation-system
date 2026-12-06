@@ -243,11 +243,6 @@ builder.Services.AddHttpClient("Pancake")
     .RemoveAllLoggers();
 builder.Services.AddSingleton<DemoRuntimeConfigStore>();
 builder.Services.AddSingleton<DemoTraceService>();
-// Passive candidate: no provider polling until the release is proven and activated.
-if (!Clawbot.Infrastructure.Hosting.ServiceStartupMode.IsPassive(builder.Configuration))
-{
-    builder.Services.AddHostedService<PancakePollingService>();
-}
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
