@@ -231,7 +231,7 @@ builder.Services.AddApiAgentServiceGrpcClients(
     agentServiceUrl,
     agentServiceGrpcHandlerFactory);
 
-// Poll connected inboxes in production too; only demo HTTP features depend on Demo.Mode.
+// Register Pancake webhook options in all environments; only demo HTTP features depend on Demo.Mode.
 var demoOpts = builder.Configuration.GetSection(DemoOptions.Section).Get<DemoOptions>() ?? new DemoOptions();
 builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.Section));
 builder.Services.Configure<PancakeWebhookOptions>(

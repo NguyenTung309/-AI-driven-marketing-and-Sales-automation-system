@@ -19,7 +19,7 @@ public sealed class ChannelHealthService(AppDbContext db, IOptions<PancakeWebhoo
         var disconnected = await _db.Inboxes.IgnoreQueryFilters().AsNoTracking()
             .CountAsync(i => i.IsActive && i.DeletedAt == null && i.ConnectionStatus == "disconnected", ct)
             .ConfigureAwait(false);
-        var tokenOk = _webhook.Token.Length >= PancakeWebhookOptions.MinTokenLength;
+        var tokenOk = (_webhook.Token?.Length ?? 0) >= PancakeWebhookOptions.MinTokenLength;
 
         var checks = new[]
         {
