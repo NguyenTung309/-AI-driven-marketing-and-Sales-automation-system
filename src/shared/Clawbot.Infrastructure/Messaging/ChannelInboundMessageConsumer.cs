@@ -122,7 +122,9 @@ public sealed class ChannelInboundMessageConsumerDefinition : ConsumerDefinition
 {
     public ChannelInboundMessageConsumerDefinition()
     {
-        EndpointName = "channel-inbound-message";
+        // Keep MassTransit's default name (the queue production already runs): renaming would orphan the old
+        // durable queue, still bound and accumulating copies of every inbound message with no consumer.
+        EndpointName = "ChannelInboundMessage";
         ConcurrentMessageLimit = 1;
     }
 

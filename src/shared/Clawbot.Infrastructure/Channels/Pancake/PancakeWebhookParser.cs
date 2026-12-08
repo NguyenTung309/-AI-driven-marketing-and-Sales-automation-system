@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Clawbot.SharedKernel.Channels;
@@ -28,8 +29,9 @@ public static partial class PancakeWebhookParser
         if (payload is null || string.IsNullOrWhiteSpace(payload.EventType)) return null;
 
         var eventType = payload.EventType.Trim().ToLowerInvariant();
-        var pageId = string.IsNullOrWhiteSpace(payload.PageId) ? payload.Data?.PageId : payload.PageId;
-        DateTimeOffset? timestamp = payload.Timestamp is { } ts ? DateTimeOffset.FromUnixTimeSeconds(ts) : null;
+        var topPageId = ReadStringOrNumber(payload.PageId);
+        var pageId = string.IsNullOrWhiteSpace(topPageId) ? ReadStringOrNumber(payload.Data?.PageId) : topPageId;
+        var timestamp = ReadUnixTimestamp(payload.Timestamp);
         var message = eventType == "messaging" ? MapMessage(payload, pageId, logger) : null;
 
         return new PancakeWebhookEnvelope(eventType, pageId, timestamp, payload.Data?.ConnectStatus, message);
@@ -152,13 +154,40 @@ public static partial class PancakeWebhookParser
     [LoggerMessage(EventId = 3103, Level = LogLevel.Warning, Message = "Skipping unsafe_attachment_url for content_type {ContentType}")]
     private static partial void LogUnsafeAttachmentUrl(ILogger logger, string contentType);
 
+    // Envelope fields are read leniently: a numeric page_id or a string/millisecond timestamp must not drop
+    // the whole event (strict typed deserialization would throw and lose it).
+    private static string? ReadStringOrNumber(JsonElement? value) => value switch
+    {
+        { ValueKind: JsonValueKind.String } v => v.GetString(),
+        { ValueKind: JsonValueKind.Number } v => v.GetRawText(),
+        _ => null,
+    };
+
+    private static DateTimeOffset? ReadUnixTimestamp(JsonElement? value)
+    {
+        long n;
+        if (value is { ValueKind: JsonValueKind.Number } num && num.TryGetInt64(out var parsedNumber))
+            n = parsedNumber;
+        else if (value is { ValueKind: JsonValueKind.String } str
+            && long.TryParse(str.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var parsedString))
+            n = parsedString;
+        else
+            return null;
+
+        // 13-digit values are milliseconds; seconds stay 10 digits until year 5138.
+        if (n >= 100_000_000_000) n /= 1000;
+        return n > 0 && n <= MaxUnixSeconds ? DateTimeOffset.FromUnixTimeSeconds(n) : null;
+    }
+
+    private static readonly long MaxUnixSeconds = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+
     private static string? ReadString(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private sealed record Payload(
         [property: JsonPropertyName("event_type")] string? EventType,
-        [property: JsonPropertyName("page_id")] string? PageId,
-        [property: JsonPropertyName("timestamp")] long? Timestamp,
+        [property: JsonPropertyName("page_id")] JsonElement? PageId,
+        [property: JsonPropertyName("timestamp")] JsonElement? Timestamp,
         [property: JsonPropertyName("data")] Data? Data);
 
     private sealed record Data(
@@ -166,7 +195,7 @@ public static partial class PancakeWebhookParser
         [property: JsonPropertyName("message")] WebhookMessage? Message,
         [property: JsonPropertyName("post")] Post? Post,
         [property: JsonPropertyName("connect_status")] string? ConnectStatus,
-        [property: JsonPropertyName("page_id")] string? PageId);
+        [property: JsonPropertyName("page_id")] JsonElement? PageId);
 
     private sealed record Conversation(
         [property: JsonPropertyName("id")] string? Id,

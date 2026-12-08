@@ -556,7 +556,7 @@ docker compose --env-file "$compose_env" -f "$compose_file" up -d --wait --no-de
 
 # A publish confirmation alone does not prove that RabbitMQ can route an inbound message.
 # The active API must have declared the durable receive queue and its message binding.
-inbound_queue=channel-inbound-message
+inbound_queue=ChannelInboundMessage
 queue_state=$(docker exec "$rabbitmq_container" rabbitmqctl list_queues -q name durable consumers)
 printf '%s\n' "$queue_state" | awk -v expected="$inbound_queue" '
   $1 == expected && $2 == "true" && $3 == 1 { found = 1 }

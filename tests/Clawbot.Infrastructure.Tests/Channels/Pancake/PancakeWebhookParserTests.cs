@@ -156,4 +156,44 @@ public sealed class PancakeWebhookParserTests
     [InlineData("102816772637000", "facebook")]
     public void PlatformFromPageId_Maps(string pageId, string expected) =>
         PancakeWebhookParser.PlatformFromPageId(pageId).Should().Be(expected);
+
+    [Theory]
+    [InlineData("1735124767", 1735124767L)]        // seconds
+    [InlineData("1735124767123", 1735124767L)]     // milliseconds
+    [InlineData("\"1735124767\"", 1735124767L)]  // numeric string
+    public void ConnectStatus_TimestampFormats_AreAccepted(string timestamp, long expectedSeconds)
+    {
+        var json = $$"""{ "event_type": "connect_status", "page_id": "pzl_111", "timestamp": {{timestamp}}, "data": { "connect_status": "connected" } }""";
+
+        var env = PancakeWebhookParser.ParseEnvelope(json);
+
+        env.Should().NotBeNull();
+        env!.Timestamp.Should().Be(DateTimeOffset.FromUnixTimeSeconds(expectedSeconds));
+    }
+
+    [Theory]
+    [InlineData("\"soon\"")]
+    [InlineData("-5")]
+    [InlineData("{}")]
+    public void ConnectStatus_UnusableTimestamp_KeepsEventWithoutTimestamp(string timestamp)
+    {
+        var json = $$"""{ "event_type": "connect_status", "page_id": "pzl_111", "timestamp": {{timestamp}}, "data": { "connect_status": "connected" } }""";
+
+        var env = PancakeWebhookParser.ParseEnvelope(json);
+
+        env.Should().NotBeNull();
+        env!.Timestamp.Should().BeNull();
+        env.ConnectStatus.Should().Be("connected");
+    }
+
+    [Fact]
+    public void NumericPageId_IsReadAsString()
+    {
+        var json = """{ "event_type": "connect_status", "page_id": 123456789012345, "data": { "connect_status": "disconnected" } }""";
+
+        var env = PancakeWebhookParser.ParseEnvelope(json);
+
+        env.Should().NotBeNull();
+        env!.PageId.Should().Be("123456789012345");
+    }
 }

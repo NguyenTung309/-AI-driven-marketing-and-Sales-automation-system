@@ -231,7 +231,7 @@ builder.Services.AddApiAgentServiceGrpcClients(
     agentServiceUrl,
     agentServiceGrpcHandlerFactory);
 
-// Register Pancake webhook options in all environments; only demo HTTP features depend on Demo.Mode.
+// Register Pancake webhook options and polling in all environments; only demo HTTP features depend on Demo.Mode.
 var demoOpts = builder.Configuration.GetSection(DemoOptions.Section).Get<DemoOptions>() ?? new DemoOptions();
 builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.Section));
 builder.Services.Configure<PancakeWebhookOptions>(
@@ -243,6 +243,14 @@ builder.Services.AddHttpClient("Pancake")
     .RemoveAllLoggers();
 builder.Services.AddSingleton<DemoRuntimeConfigStore>();
 builder.Services.AddSingleton<DemoTraceService>();
+// Polling stays as the fallback ingest path until the live webhook gate (spec D8/§8.1: real callback
+// fixtures for every media type) passes; then set Pancake:Polling:Enabled=false. Running both is safe:
+// the ingestor dedups on external_message_id. A passive candidate never polls.
+if (builder.Configuration.GetValue("Pancake:Polling:Enabled", defaultValue: true)
+    && !Clawbot.Infrastructure.Hosting.ServiceStartupMode.IsPassive(builder.Configuration))
+{
+    builder.Services.AddHostedService<PancakePollingService>();
+}
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>

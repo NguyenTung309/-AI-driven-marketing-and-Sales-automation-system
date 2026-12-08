@@ -2,6 +2,13 @@
 
 Status: **LOCAL GATE VERIFIED; live vendor callback/timeout gate remains before production cutover.**
 
+> **Update 2026-12-08 (post-review):** the inbound endpoint is back on MassTransit's default name
+> `ChannelInboundMessage` (the queue production already runs), so `channel-inbound-message` below now reads
+> `ChannelInboundMessage` (error queue `ChannelInboundMessage_error`). Renaming would have left the old durable
+> queue bound and accumulating every inbound message with no consumer. The local broker gate must be re-run
+> against the new name. Pancake polling is kept behind `Pancake:Polling:Enabled` (default `true`) until the
+> live §8.1 gate passes.
+
 ## 1. Code & Topology
 - API is the sole inbound consumer host (`ChannelInboundMessageConsumer` on queue `channel-inbound-message`); `AgentService` does not register it.
 - RabbitMQ topology verified against live `rabbitmq:4.4-management-alpine` (`clawbot-webhook-gate-rabbit`):

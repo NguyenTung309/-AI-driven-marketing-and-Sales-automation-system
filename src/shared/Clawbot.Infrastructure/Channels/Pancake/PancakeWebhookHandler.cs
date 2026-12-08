@@ -22,6 +22,8 @@ public sealed partial class PancakeWebhookHandler(
 {
     private sealed record Target(Guid InboxId, Guid TenantId, string Platform);
 
+    internal static readonly TimeSpan DbBudget = TimeSpan.FromSeconds(8);
+
     public async Task HandleAsync(string rawBody, CancellationToken ct)
     {
         var envelope = PancakeWebhookParser.ParseEnvelope(rawBody, logger);
@@ -37,24 +39,40 @@ public sealed partial class PancakeWebhookHandler(
             return;
         }
 
-        var targets = await db.Inboxes
-            .IgnoreQueryFilters()
-            .Where(i => i.ExternalPageId == envelope.PageId && i.IsActive && i.DeletedAt == null)
-            .Select(i => new Target(i.Id, i.TenantId, i.Platform))
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        if (targets.Count == 0)
+        // The endpoint passes no request token, so bound DB work here: a hung SQL Server must not hold the
+        // Pancake request open until nginx times out (vendor timeouts count toward webhook auto-disable).
+        // Separate from the 5-second publish budget.
+        using var dbTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        dbTimeout.CancelAfter(DbBudget);
+        List<Target> targets;
+        try
         {
-            LogUnknownPage(logger, envelope.PageId, envelope.EventType);
+            targets = await db.Inboxes
+                .IgnoreQueryFilters()
+                .Where(i => i.ExternalPageId == envelope.PageId && i.IsActive && i.DeletedAt == null)
+                .Select(i => new Target(i.Id, i.TenantId, i.Platform))
+                .ToListAsync(dbTimeout.Token)
+                .ConfigureAwait(false);
+            if (targets.Count == 0)
+            {
+                LogUnknownPage(logger, envelope.PageId, envelope.EventType);
+                return;
+            }
+
+            if (envelope.EventType == "connect_status")
+            {
+                ApplyConnectStatus(envelope, await LoadInboxesAsync(targets, dbTimeout.Token).ConfigureAwait(false));
+                await db.SaveChangesAsync(dbTimeout.Token).ConfigureAwait(false);
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (dbTimeout.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            LogDbTimeout(logger, envelope.EventType, DbBudget.TotalSeconds);
             return;
         }
 
-        if (envelope.EventType == "connect_status")
-        {
-            ApplyConnectStatus(envelope, await LoadInboxesAsync(targets, ct).ConfigureAwait(false));
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        else if (envelope.Message is { } message)
+        if (envelope.Message is { } message)
         {
             await PublishPerTenantAsync(message, targets, ct).ConfigureAwait(false);
         }
@@ -129,6 +147,10 @@ public sealed partial class PancakeWebhookHandler(
     [LoggerMessage(EventId = 9144, Level = LogLevel.Information,
         Message = "Pancake webhook event connect_status:{ConnectStatus} ignored")]
     private static partial void LogInvalidConnectStatus(ILogger logger, string? connectStatus);
+
+    [LoggerMessage(EventId = 9146, Level = LogLevel.Error,
+        Message = "Pancake webhook {EventType} dropped: database work exceeded {BudgetSeconds}s budget")]
+    private static partial void LogDbTimeout(ILogger logger, string eventType, double budgetSeconds);
 
     [LoggerMessage(EventId = 9145, Level = LogLevel.Information, Message = "Inbox {InboxId} connection status set to {Status}")]
     private static partial void LogConnectionStatus(ILogger logger, Guid inboxId, string status);

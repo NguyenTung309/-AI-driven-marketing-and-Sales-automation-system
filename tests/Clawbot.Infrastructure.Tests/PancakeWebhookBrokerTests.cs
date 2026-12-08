@@ -112,7 +112,7 @@ public sealed class PancakeWebhookBrokerTests
             return doc.RootElement.Clone();
         }
 
-        Task<JsonElement> Queue() => GetJsonAsync("api/queues/%2F/channel-inbound-message");
+        Task<JsonElement> Queue() => GetJsonAsync("api/queues/%2F/ChannelInboundMessage");
 
         await using (var consumer = ConsumerProvider())
         {
@@ -125,18 +125,18 @@ public sealed class PancakeWebhookBrokerTests
             TryGetBoolean(messageExchange, "durable").Should().BeTrue();
             messageExchange.GetProperty("type").GetString().Should().Be("fanout");
 
-            var queueExchange = await GetJsonAsync("api/exchanges/%2F/channel-inbound-message");
+            var queueExchange = await GetJsonAsync("api/exchanges/%2F/ChannelInboundMessage");
             TryGetBoolean(queueExchange, "durable").Should().BeTrue();
             queueExchange.GetProperty("type").GetString().Should().Be("fanout");
 
             var bindings = await GetJsonAsync("api/bindings/%2F");
             bindings.EnumerateArray().Should().Contain(b =>
                 TryGetString(b, "source") == "Clawbot.SharedKernel.Channels:ChannelInboundMessageReceived"
-                && TryGetString(b, "destination") == "channel-inbound-message"
+                && TryGetString(b, "destination") == "ChannelInboundMessage"
                 && TryGetString(b, "destination_type") == "exchange");
             bindings.EnumerateArray().Should().Contain(b =>
-                TryGetString(b, "source") == "channel-inbound-message"
-                && TryGetString(b, "destination") == "channel-inbound-message"
+                TryGetString(b, "source") == "ChannelInboundMessage"
+                && TryGetString(b, "destination") == "ChannelInboundMessage"
                 && TryGetString(b, "destination_type") == "queue");
 
             await Publish(bus, "active");

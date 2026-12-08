@@ -111,7 +111,10 @@ public sealed class SystemLogSink : ILogEventSink, IDisposable
         var category = GetString(logEvent, "SourceContext");
         var statusCode = GetInt(logEvent, "StatusCode");
         var method = GetString(logEvent, "RequestMethod") ?? GetString(logEvent, "Method");
-        var path = GetString(logEvent, "RequestPath") ?? GetString(logEvent, "Path");
+        // ASP.NET hosting scope adds the raw RequestPath to every event raised inside a request; the Pancake
+        // webhook path carries its secret token, so redact before it reaches the admin-visible path column.
+        var rawPath = GetString(logEvent, "RequestPath") ?? GetString(logEvent, "Path");
+        var path = rawPath is null ? null : TelemetryModule.RedactPath(rawPath);
         var elapsed = GetDouble(logEvent, "Elapsed") ?? GetDouble(logEvent, "ElapsedMilliseconds");
         var traceId = GetString(logEvent, "TraceId") ?? GetString(logEvent, "RequestId");
         var tenantId = GetGuid(logEvent, "TenantId");

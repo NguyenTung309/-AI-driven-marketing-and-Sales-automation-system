@@ -12,47 +12,23 @@ public static class PancakeWebhookGuard
         ArgumentNullException.ThrowIfNull(ctx);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (string.IsNullOrEmpty(options.Token) ||
-            options.Token.Length < PancakeWebhookOptions.MinTokenLength ||
-            string.IsNullOrEmpty(routeToken))
+        if (options.GetConfigurationError() is not null || string.IsNullOrEmpty(routeToken))
         {
             return false;
         }
 
+        // Hash both sides so the constant-time compare does not leak the token length.
         if (!CryptographicOperations.FixedTimeEquals(
-                Encoding.UTF8.GetBytes(routeToken),
-                Encoding.UTF8.GetBytes(options.Token)))
+                SHA256.HashData(Encoding.UTF8.GetBytes(routeToken)),
+                SHA256.HashData(Encoding.UTF8.GetBytes(options.Token))))
         {
             return false;
         }
 
-        if (options.TrustedProxyCount < 0)
-        {
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(options.AllowedIps))
+        options.TryGetAllowedIps(out var allowed);
+        if (allowed is null)
         {
             return true;
-        }
-
-        var configured = options.AllowedIps.Split(
-            ',',
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (configured.Length == 0)
-        {
-            return false;
-        }
-
-        var allowed = new HashSet<IPAddress>(configured.Length);
-        foreach (var entry in configured)
-        {
-            if (!IPAddress.TryParse(entry, out var parsed))
-            {
-                return false;
-            }
-
-            allowed.Add(Normalize(parsed));
         }
 
         var client = ResolveClientIp(ctx, options.TrustedProxyCount);
@@ -71,7 +47,7 @@ public static class PancakeWebhookGuard
 
         if (trustedProxyCount == 0)
         {
-            return ctx.Connection.RemoteIpAddress is { } remote ? Normalize(remote) : null;
+            return ctx.Connection.RemoteIpAddress is { } remote ? PancakeWebhookOptions.NormalizeIp(remote) : null;
         }
 
         var entries = ctx.Request.Headers["X-Forwarded-For"].ToString()
@@ -82,9 +58,8 @@ public static class PancakeWebhookGuard
         }
 
         return IPAddress.TryParse(entries[entries.Length - trustedProxyCount], out var ip)
-            ? Normalize(ip)
+            ? PancakeWebhookOptions.NormalizeIp(ip)
             : null;
     }
 
-    private static IPAddress Normalize(IPAddress ip) => ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip;
 }

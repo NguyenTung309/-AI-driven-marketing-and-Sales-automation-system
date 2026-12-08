@@ -102,6 +102,73 @@ public sealed class PancakeWebhookRecoveryTests
         fx.ChatAgent.ReplyCalls.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(-10)]      // between recovery windows
+    [InlineData(-60)]      // after the last recovery window
+    [InlineData(-2880)]    // pre-deploy history (2 days old)
+    public async Task Sweeper_DoesNotAnswerMessagesOutsideRecoveryWindows(int ageMinutes)
+    {
+        await using var fx = await RecoveryFixture.CreateAsync();
+        fx.DebouncerFailuresRemaining = 1;
+
+        var msg = CustomerTextMessage("m_stale_1", "Tin cu chua tra loi", sentAt: DateTimeOffset.UtcNow.AddMinutes(ageMinutes));
+        await fx.ConsumeAsync(new ChannelInboundMessageReceived(fx.TenantId, msg));
+
+        await fx.ResumeJob.RunAsync(CancellationToken.None);
+
+        fx.ChatAgent.ReplyCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sweeper_DoesNotRetryGuardrailBlockedReply()
+    {
+        await using var fx = await RecoveryFixture.CreateAsync();
+        fx.DebouncerFailuresRemaining = 1;
+        fx.ChatAgent.BlockReplies = true;
+
+        var msg = CustomerTextMessage("m_blocked_1", "Cau hoi bi guardrail chan", sentAt: DateTimeOffset.UtcNow.AddMinutes(-2));
+        await fx.ConsumeAsync(new ChannelInboundMessageReceived(fx.TenantId, msg));
+
+        await fx.ResumeJob.RunAsync(CancellationToken.None);
+        await fx.ResumeJob.RunAsync(CancellationToken.None);
+
+        fx.ChatAgent.ReplyCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Sweeper_CommentThreadsDoNotStarveChatRecovery()
+    {
+        await using var fx = await RecoveryFixture.CreateAsync();
+        var commentAt = DateTimeOffset.UtcNow.AddMinutes(-2);
+        for (var i = 0; i < 60; i++)
+        {
+            var comment = new ChannelMessage(
+                Channel: "facebook",
+                ExternalThreadId: $"fb_page_1:post_1_comment_{i}",
+                ExternalUserId: $"cust_{i}",
+                Text: "Ib gia giup shop",
+                SentAt: commentAt,
+                Metadata: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["external_message_id"] = $"m_starve_comment_{i}",
+                    ["page_id"] = "fb_page_1",
+                    ["sender_id"] = $"cust_{i}",
+                },
+                MessageType: "comment",
+                ParentPostId: "post_1");
+            await fx.ConsumeAsync(new ChannelInboundMessageReceived(fx.TenantId, comment));
+        }
+
+        fx.DebouncerFailuresRemaining = 1;
+        // Older than every comment, so it sorts after all of them by LastMessageAt.
+        var chat = CustomerTextMessage("m_starve_chat_1", "Tu van giup em", sentAt: DateTimeOffset.UtcNow.AddMinutes(-2.5));
+        await fx.ConsumeAsync(new ChannelInboundMessageReceived(fx.TenantId, chat));
+
+        await fx.ResumeJob.RunAsync(CancellationToken.None);
+
+        fx.ChatAgent.ReplyCalls.Should().Be(1);
+    }
+
     [Fact]
     public async Task MediaOnlyMessage_HasNoSyntheticProseAndTriggersNoAiReply()
     {
@@ -350,13 +417,16 @@ public sealed class PancakeWebhookRecoveryTests
 
         public void ResetCount() => Interlocked.Exchange(ref _calls, 0);
 
+        // Simulates a guardrail-blocked reply: the AI draft is stored as out+blocked and never reaches the customer.
+        public bool BlockReplies { get; set; }
+
         public async Task ReplyAsync(Guid tenantId, Guid conversationId, string userText, IReadOnlyList<string> history, CancellationToken ct = default)
         {
             Interlocked.Increment(ref _calls);
             var conv = await db.Conversations.IgnoreQueryFilters()
                 .FirstAsync(c => c.Id == conversationId && c.TenantId == tenantId, ct);
             conv.AppendMessage("out", "agent", $"AI reply to: {userText}", "text", DateTimeOffset.UtcNow,
-                externalMessageId: $"ai_{Guid.NewGuid():N}");
+                externalMessageId: $"ai_{Guid.NewGuid():N}", status: BlockReplies ? "blocked" : "sent");
             await db.SaveChangesAsync(ct);
         }
     }

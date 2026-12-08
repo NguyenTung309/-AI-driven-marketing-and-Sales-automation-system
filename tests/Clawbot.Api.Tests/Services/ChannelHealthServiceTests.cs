@@ -99,6 +99,62 @@ public sealed class ChannelHealthServiceTests
     }
 
     [Fact]
+    public async Task GetPancakeAsync_InboxWithoutConnectStatus_ConnectionUnknown()
+    {
+        await using var fixture = await ChannelFixture.CreateAsync();
+        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "hex", withSecret: true);
+        fixture.Db.Inboxes.Add(Inbox.Create(Guid.NewGuid(), "Page", "zalo", "pzl_1"));
+        await fixture.Db.SaveChangesAsync();
+
+        var report = await new ChannelHealthService(fixture.Db, WebhookOptions()).GetPancakeAsync();
+
+        var connection = report.Checks.Single(c => c.Name == "connection");
+        connection.Status.Should().Be("unknown");
+        connection.Detail.Should().Contain("never");
+        report.Status.Should().Be("unknown");
+    }
+
+    [Fact]
+    public async Task GetPancakeAsync_ConnectedInbox_ConnectionOkWithLastStatusTime()
+    {
+        await using var fixture = await ChannelFixture.CreateAsync();
+        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "hex", withSecret: true);
+        var at = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+        var inbox = Inbox.Create(Guid.NewGuid(), "Page", "zalo", "pzl_1");
+        inbox.ApplyConnectionStatus("connected", at);
+        fixture.Db.Inboxes.Add(inbox);
+        await fixture.Db.SaveChangesAsync();
+
+        var report = await new ChannelHealthService(fixture.Db, WebhookOptions()).GetPancakeAsync();
+
+        var connection = report.Checks.Single(c => c.Name == "connection");
+        connection.Status.Should().Be("ok");
+        connection.Detail.Should().Contain("2026-12-01T08:00:00");
+        report.Status.Should().Be("ok");
+    }
+
+    [Theory]
+    [InlineData("203.171.22.6,not-an-ip", 2)]
+    [InlineData(",", 2)]
+    [InlineData("203.171.22.6", -1)]
+    public async Task GetPancakeAsync_InvalidWebhookIpConfig_WebhookDegraded(string allowedIps, int trustedProxyCount)
+    {
+        await using var fixture = await ChannelFixture.CreateAsync();
+        await fixture.SeedActiveAsync(withToken: true, algo: "hmac-sha256", encoding: "hex", withSecret: true);
+        var options = Microsoft.Extensions.Options.Options.Create(new Clawbot.Infrastructure.Channels.Pancake.PancakeWebhookOptions
+        {
+            Token = "0123456789abcdef0123456789abcdef",
+            AllowedIps = allowedIps,
+            TrustedProxyCount = trustedProxyCount,
+        });
+
+        var report = await new ChannelHealthService(fixture.Db, options).GetPancakeAsync();
+
+        report.Checks.Single(c => c.Name == "webhook").Status.Should().Be("degraded");
+        report.Status.Should().Be("degraded");
+    }
+
+    [Fact]
     public async Task GetPancakeAsync_MixedActiveAndInactive_OnlyActiveCountsForConfiguredTenants()
     {
         await using var fixture = await ChannelFixture.CreateAsync();

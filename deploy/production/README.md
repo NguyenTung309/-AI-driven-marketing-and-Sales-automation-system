@@ -50,9 +50,16 @@ The current Compose contract uses `TrustServerCertificate=True` for the internal
 
 ## Pancake webhook broker gate
 
-The active API alone consumes `channel-inbound-message`; AgentService does not register that consumer. After activating the candidate, `deploy.sh` requires one consumer on the durable queue and a RabbitMQ exchange binding before promoting the release. A publisher confirmation proves RabbitMQ accepted a publish, but cannot prove that a message reached this queue. Keep the `rabbitmq_data` volume across broker restarts. Do not enable the Pancake callback until the real broker restart and worker restart delivery checks in the Superpowers Task 10 plan pass.
+The active API alone consumes `ChannelInboundMessage`; AgentService does not register that consumer. After activating the candidate, `deploy.sh` requires one consumer on the durable queue and a RabbitMQ exchange binding before promoting the release. A publisher confirmation proves RabbitMQ accepted a publish, but cannot prove that a message reached this queue. Keep the `rabbitmq_data` volume across broker restarts. Do not enable the Pancake callback until the real broker restart and worker restart delivery checks in the Superpowers Task 10 plan pass.
 
-Alert on any nonzero `channel-inbound-message_error` queue depth and on growing oldest-message age in `channel-inbound-message`. Investigate the original tenant and external message ID in the sanitized consumer/publish logs. After fixing the cause, replay selected error messages through the normal inbound consumer; verify the stored message count and completed AI replies before and after replay. Never purge the error queue during deployment. Retain queued message content under the same 30-day conversation-content policy and restrict RabbitMQ management access to operators.
+Alert on any nonzero `ChannelInboundMessage_error` queue depth and on growing oldest-message age in `ChannelInboundMessage`. Investigate the original tenant and external message ID in the sanitized consumer/publish logs. After fixing the cause, replay selected error messages through the normal inbound consumer; verify the stored message count and completed AI replies before and after replay. Never purge the error queue during deployment. Retain queued message content under the same 30-day conversation-content policy and restrict RabbitMQ management access to operators.
+
+Existing hosts: `prepare-github-secrets.sh` writes `Pancake__Webhook__Token` only when it creates a new runtime file. On a host whose `/etc/clawbot/runtime.env` already exists, add it by hand before deploying: `printf 'Pancake__Webhook__Token=%s
+' "$(openssl rand -hex 32)" | sudo tee -a /etc/clawbot/runtime.env`. Without it the API health reports the webhook check as degraded and every callback returns 404.
+
+`Pancake__Webhook__TrustedProxyCount` (default 2) counts nginx and the gateway. If a host TLS proxy or CDN is added in front of the `web` container, raise it by one per hop, or every callback returns 404.
+
+Polling fallback: `PancakePollingService` keeps running alongside the webhook (`Pancake__Polling__Enabled`, default `true`) until the live callback gate in spec §8.1 passes for every media type. Both paths may deliver the same message; the ingestor deduplicates on `external_message_id`. After the gate passes, set `Pancake__Polling__Enabled=false` in the runtime file and redeploy.
 
 One Pancake page connected to multiple tenants receives one inbound event per tenant. Their separate AI policies may produce multiple replies to the same customer. Before enabling AI for such a page, the owner must decide which tenant may reply. Use a page isolated to one tenant, or disable AI on shared pages, for release smoke checks.
 

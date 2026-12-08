@@ -39,3 +39,6 @@ decoded.txt
 # Locally generated user guides and their planning notes
 docs/huong-dan-su-dung/
 docs/superpowers/plans/*-huong-dan-su-dung-*.md
+
+# graphify knowledge-graph output (generated locally)
+graphify-out/
