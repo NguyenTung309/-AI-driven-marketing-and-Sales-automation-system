@@ -66,6 +66,13 @@ internal static class AgentServiceGrpcClientRegistration
             .ConfigurePrimaryHttpMessageHandler(_ => handlerFactory.Create())
             .AddInterceptor<OrchestratorServiceAuthInterceptor>();
 
+        // ChatAgentClient is registered in shared Infrastructure (address + auth interceptor) because the
+        // AI auto-reply consumer runs in several hosts. In the API it must still trust the internal CA,
+        // otherwise every auto-reply fails TLS with PartialChain in production.
+        services
+            .AddGrpcClient<Clawbot.Agents.Contracts.Chat.ChatAgent.ChatAgentClient>()
+            .ConfigurePrimaryHttpMessageHandler(_ => handlerFactory.Create());
+
         return services;
     }
 }

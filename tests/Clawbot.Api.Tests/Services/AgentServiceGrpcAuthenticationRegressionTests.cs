@@ -50,6 +50,45 @@ public sealed class AgentServiceGrpcAuthenticationRegressionTests
     }
 
     [Fact]
+    public void ChatAgentClient_WithTrustedInternalCa_UsesCustomCertificateValidation()
+    {
+        // Arrange: production AI auto-reply failed TLS (PartialChain) because ChatAgentClient,
+        // registered in shared Infrastructure, never got the handler that trusts the internal CA.
+        using var ca = new System.Security.Cryptography.RSACryptoServiceProvider(2048);
+        var request = new System.Security.Cryptography.X509Certificates.CertificateRequest(
+            "CN=Test Internal CA", ca, System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(
+            new System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension(true, false, 0, true));
+        using var caCertificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        var caPath = Path.GetTempFileName();
+        File.WriteAllText(caPath, caCertificate.ExportCertificatePem());
+        try
+        {
+            var services = CreateServices();
+            services.AddHttpClient();
+            services.AddApiAgentServiceGrpcClients(
+                new Uri("https://agentservice:15875"),
+                new AgentServiceGrpcHandlerFactory(new AgentServiceTlsOptions { TrustedCertificatePath = caPath }));
+            using var provider = services.BuildServiceProvider();
+
+            // Act
+            HttpMessageHandler handler = provider.GetRequiredService<IHttpMessageHandlerFactory>()
+                .CreateHandler(typeof(ChatAgent.ChatAgentClient).Name);
+            while (handler is DelegatingHandler delegating)
+                handler = delegating.InnerHandler!;
+
+            // Assert
+            handler.Should().BeOfType<SocketsHttpHandler>()
+                .Which.SslOptions.RemoteCertificateValidationCallback.Should().NotBeNull();
+        }
+        finally
+        {
+            File.Delete(caPath);
+        }
+    }
+
+    [Fact]
     public void UnaryCall_WithoutHttpContext_UsesServiceIdentityForRequestTenant()
     {
         // Arrange

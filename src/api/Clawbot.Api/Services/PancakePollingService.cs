@@ -37,6 +37,9 @@ public sealed partial class PancakePollingService : BackgroundService
     private const int SweepTopConversations = 10;
     // So hoi thoai / tin moi lan keo ve tu Pancake.
     private const int FetchPageSize = 20;
+    // Poll cac inbox song song: 1 vong tuan tu 12 inbox mat ~2-3 phut (moi conv 1 HTTP GET noi duoi).
+    // Gioi han dong thoi de khong doi het ket noi HttpClient / dinh rate-limit Pancake.
+    private const int MaxInboxPollConcurrency = 12;
     private DateTime _lastPollUtc = DateTime.MinValue;
 
     public PancakePollingService(
@@ -163,45 +166,65 @@ public sealed partial class PancakePollingService : BackgroundService
         bool sweep,
         CancellationToken ct)
     {
-        var ok = true;
+        // Poll tat ca inbox song song (capped) thay vi noi duoi nhau: tin inbound hien trong vai giay
+        // thay vi cho het mot vong ~2-3 phut. HttpClient thread-safe cho GET dong thoi; moi conv tu mo
+        // DI scope rieng nen EF/publisher khong chia se giua cac task.
+        using var gate = new SemaphoreSlim(MaxInboxPollConcurrency);
+        var tasks = new List<Task<bool>>(inboxes.Count);
         foreach (var inbox in inboxes)
         {
             if (string.IsNullOrEmpty(inbox.EncryptedAccessToken))
                 continue;
-
-            try
-            {
-                // Legacy rows may still hold a raw JWT until the startup migrator re-encrypts them.
-                var token = Clawbot.Infrastructure.Channels.Pancake.PancakeTokenCipher.DecryptOrRaw(
-                    _encryptor,
-                    inbox.EncryptedAccessToken);
-                if (string.IsNullOrEmpty(token))
-                    continue;
-
-                // Ingest duoi tenant SO HUU inbox; neu dung demo resolver toan cuc, inbox va hoi thoai
-                // roi vao 2 tenant khac nhau -> ResolveInboxIdAsync khong khop -> inbox_id NULL -> auto-owner chet.
-                ok &= await PollPageAsync(
-                    client,
-                    baseUrl,
-                    inbox.ExternalPageId,
-                    token,
-                    inbox.Platform,
-                    inbox.TenantId,
-                    sweep,
-                    ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                ok = false;
-                LogInboxPollFailed(_log, ex, inbox.Platform, inbox.ExternalPageId);
-            }
+            tasks.Add(PollOneInboxAsync(client, baseUrl, inbox, sweep, gate, ct));
         }
 
-        return ok;
+        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+        return results.All(static r => r);
+    }
+
+    private async Task<bool> PollOneInboxAsync(
+        HttpClient client,
+        string baseUrl,
+        Inbox inbox,
+        bool sweep,
+        SemaphoreSlim gate,
+        CancellationToken ct)
+    {
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // Legacy rows may still hold a raw JWT until the startup migrator re-encrypts them.
+            var token = Clawbot.Infrastructure.Channels.Pancake.PancakeTokenCipher.DecryptOrRaw(
+                _encryptor,
+                inbox.EncryptedAccessToken!);
+            if (string.IsNullOrEmpty(token))
+                return true;
+
+            // Ingest duoi tenant SO HUU inbox; neu dung demo resolver toan cuc, inbox va hoi thoai
+            // roi vao 2 tenant khac nhau -> ResolveInboxIdAsync khong khop -> inbox_id NULL -> auto-owner chet.
+            return await PollPageAsync(
+                client,
+                baseUrl,
+                inbox.ExternalPageId,
+                token,
+                inbox.Platform,
+                inbox.TenantId,
+                sweep,
+                ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LogInboxPollFailed(_log, ex, inbox.Platform, inbox.ExternalPageId);
+            return false;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     internal static PancakeSenderMapResult MapSender(
