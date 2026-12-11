@@ -20,7 +20,7 @@ public static class RateLimitingExtensions
 
             options.AddPolicy(AuthPolicy, ctx => PartitionForRemoteIp(ctx, permit: 30, window: TimeSpan.FromMinutes(1)));
             options.AddPolicy(WebhookPolicy, ctx => PartitionForRemoteIp(ctx, permit: 120, window: TimeSpan.FromMinutes(1)));
-            options.AddPolicy(ChatPolicy, ctx => PartitionForUserOrIp(ctx, permit: 60, window: TimeSpan.FromMinutes(1)));
+            options.AddPolicy(ChatPolicy, ctx => PartitionForUserOrIp(ctx, permit: 120, window: TimeSpan.FromSeconds(1)));
             options.AddPolicy(GeneralPolicy, ctx => PartitionForUserOrIp(ctx, permit: 300, window: TimeSpan.FromMinutes(1)));
             // File parsing (OpenXml/PdfPig) is CPU+memory heavy — keep it well below the general limit.
             options.AddPolicy(UploadPolicy, ctx => PartitionForUserOrIp(ctx, permit: 20, window: TimeSpan.FromMinutes(1)));
@@ -30,8 +30,8 @@ public static class RateLimitingExtensions
                     partitionKey: ctx.Connection.RemoteIpAddress?.ToString() ?? "anon",
                     factory: _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 600,
-                        Window = TimeSpan.FromMinutes(1),
+                        PermitLimit = 120,
+                        Window = TimeSpan.FromSeconds(1),
                         QueueLimit = 0,
                     }));
         });

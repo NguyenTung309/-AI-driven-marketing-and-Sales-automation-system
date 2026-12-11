@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import { AppShell } from "@/shared/layout/AppShell";
 import { PanelToggle } from "@/shared/layout/PanelToggle";
-import { useCollapsed } from "@/shared/layout/useCollapsed";
+import { useCollapsed, usePersistentState } from "@/shared/layout/useCollapsed";
 import {
   Alert,
   Card,
@@ -799,11 +799,13 @@ export default function ConversationsPage() {
   const queryClient = useQueryClient();
   // Deep-link từ notification: /conversations/{id} preselect hội thoại đó.
   const { conversationId: routeConversationId } = useParams<{ conversationId: string }>();
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [inboxIdFilter, setInboxIdFilter] = useState<string>("all");
+  // Giữ ngữ cảnh khi F5: filter + hội thoại đang xem lưu localStorage, không reset về "Tất cả".
+  const [statusFilter, setStatusFilter] = usePersistentState<StatusFilter>("inbox-status-filter", "all");
+  const [inboxIdFilter, setInboxIdFilter] = usePersistentState<string>("inbox-channel-filter", "all");
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(routeConversationId ?? null);
-  const [syncedRouteId, setSyncedRouteId] = useState(routeConversationId);
+  const [selectedId, setSelectedId] = usePersistentState<string | null>("inbox-selected-id", null);
+  // Deep-link từ notification thắng giá trị đã lưu: init undefined để lần mount đầu có route vẫn override.
+  const [syncedRouteId, setSyncedRouteId] = useState<string | undefined>(undefined);
   if (routeConversationId && routeConversationId !== syncedRouteId) {
     setSyncedRouteId(routeConversationId);
     setSelectedId(routeConversationId);
