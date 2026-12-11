@@ -1,9 +1,11 @@
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AxiosError } from "axios";
 import { AppShell } from "@/shared/layout/AppShell";
+import { PanelToggle } from "@/shared/layout/PanelToggle";
+import { useCollapsed } from "@/shared/layout/useCollapsed";
 import {
   Alert,
   Card,
@@ -461,11 +463,11 @@ interface ChatPanelProps {
 // Bong bóng "AI đang soạn phản hồi" — hiện khi nhận event typing từ InboxHub, tự ẩn khi tin AI về.
 function AiTypingIndicator() {
   return (
-    <div className="flex items-center gap-2 text-on-surface-variant">
+    <div role="status" className="flex justify-end items-center gap-2 text-on-surface-variant">
       <div className="flex size-6 items-center justify-center rounded-full bg-primary-fixed text-primary-container">
         <span aria-hidden="true" className="material-symbols-outlined text-[14px]">smart_toy</span>
       </div>
-      <div className="flex items-center gap-2 rounded-lg rounded-tl-sm border border-outline-variant/30 bg-surface-container p-2">
+      <div className="flex items-center gap-2 rounded-lg rounded-tr-sm border border-outline-variant/30 bg-surface-container p-2">
         <span className="text-label-sm italic text-on-surface-variant">AI đang soạn phản hồi</span>
         <div className="flex items-center gap-1">
           {[0, 1, 2].map((item) => (
@@ -704,7 +706,8 @@ function ContextPanel({
   onUseSaleAssistDraft,
   onNotify,
   onClose,
-}: ContextPanelProps & { readonly onClose?: () => void }) {
+  onCollapse,
+}: ContextPanelProps & { readonly onClose?: () => void; readonly onCollapse?: () => void }) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const avatarUrl = conversation?.contactAvatarUrl ?? null;
   const showAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
@@ -712,7 +715,18 @@ function ContextPanel({
     <aside className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto overflow-x-hidden 2xl:h-full">
       <Card>
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 className="text-label-caps uppercase text-secondary">Thông tin khách hàng</h3>
+          <div className="flex min-w-0 items-center gap-1">
+            {onCollapse ? (
+              <PanelToggle
+                collapsed={false}
+                onToggle={onCollapse}
+                side="right"
+                label="Ẩn thông tin khách hàng"
+                className="-ml-1.5 text-secondary hover:bg-surface-container-low"
+              />
+            ) : null}
+            <h3 className="text-label-caps uppercase text-secondary">Thông tin khách hàng</h3>
+          </div>
           {onClose ? (
             <button
               type="button"
@@ -800,6 +814,13 @@ export default function ConversationsPage() {
   const [retryErrors, setRetryErrors] = useState<Readonly<Record<string, string>>>({});
   const retryInFlightRef = useRef<ReadonlySet<string>>(new Set());
   const [contextOpen, setContextOpen] = useState(false);
+  const [listCollapsed, toggleList] = useCollapsed("inbox-list-collapsed");
+  const [contextCollapsed, toggleContext] = useCollapsed("inbox-context-collapsed");
+  const gridStyle = {
+    "--list-col": listCollapsed ? "64px" : "minmax(260px,320px)",
+    "--list-col-wide": listCollapsed ? "64px" : "300px",
+    "--context-col": contextCollapsed ? "56px" : "320px",
+  } as CSSProperties;
   const [contextForId, setContextForId] = useState(selectedId);
   if (selectedId !== contextForId) {
     setContextForId(selectedId);
@@ -1048,8 +1069,63 @@ export default function ConversationsPage() {
       ) : null}
 
       {/* lg–xl: list | chat. 2xl+: list | chat | context. */}
-      <div className="grid grid-cols-1 gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] 2xl:grid-cols-[300px_minmax(0,1fr)_320px]">
-        <aside className="flex min-h-[380px] min-w-0 flex-col overflow-hidden rounded-lg border border-outline bg-surface-container-lowest lg:h-full lg:min-h-0">
+      <div
+        style={gridStyle}
+        className="grid grid-cols-1 gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[var(--list-col)_minmax(0,1fr)] 2xl:grid-cols-[var(--list-col-wide)_minmax(0,1fr)_var(--context-col)]"
+      >
+        {listCollapsed ? (
+        <aside className="hidden min-w-0 flex-col items-center overflow-hidden rounded-lg border border-outline bg-surface-container-lowest lg:flex lg:h-full lg:min-h-0">
+          <div className="flex w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto py-2">
+            {filteredItems.map((conversation) => {
+              const name = customerName(conversation);
+              const selected = conversation.id === activeConversationId;
+              return (
+                <button
+                  key={conversation.id}
+                  type="button"
+                  onClick={() => setSelectedId(conversation.id)}
+                  title={name}
+                  aria-label={name}
+                  className={[
+                    "relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg text-[11px] font-bold transition-colors",
+                    selected
+                      ? "bg-primary/10 text-primary ring-1 ring-primary/30"
+                      : "bg-surface-container text-secondary hover:bg-surface-container-high",
+                  ].join(" ")}
+                >
+                  {conversation.contactAvatarUrl ? (
+                    <img
+                      src={conversation.contactAvatarUrl}
+                      alt=""
+                      className="size-full object-cover"
+                      onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                    />
+                  ) : (
+                    name.slice(0, 2).toUpperCase()
+                  )}
+                  {conversation.unreadCount > 0 ? (
+                    <span className="absolute right-0.5 top-0.5 size-2 rounded-full bg-primary" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex w-full justify-center border-t border-outline py-1.5">
+            <PanelToggle
+              collapsed
+              onToggle={toggleList}
+              label="Hiện danh sách hội thoại"
+              className="text-secondary hover:bg-surface-container-low"
+            />
+          </div>
+        </aside>
+        ) : null}
+        <aside
+          className={[
+            "min-h-[380px] min-w-0 flex-col overflow-hidden rounded-lg border border-outline bg-surface-container-lowest lg:h-full lg:min-h-0",
+            listCollapsed ? "flex lg:hidden" : "flex",
+          ].join(" ")}
+        >
           <div className="shrink-0 border-b border-outline px-3 py-2.5">
             <h2 className="mb-2 text-body-md font-bold text-on-surface">Danh sách hội thoại</h2>
             <Input
@@ -1121,6 +1197,14 @@ export default function ConversationsPage() {
               </>
             )}
           </div>
+          <div className="hidden shrink-0 justify-end border-t border-outline px-2 py-1.5 lg:flex">
+            <PanelToggle
+              collapsed={false}
+              onToggle={toggleList}
+              label="Ẩn danh sách hội thoại"
+              className="text-secondary hover:bg-surface-container-low"
+            />
+          </div>
         </aside>
 
         <ChatPanel
@@ -1169,11 +1253,33 @@ export default function ConversationsPage() {
 
         {/* Desktop rộng: cột context cố định */}
         <div className="hidden min-h-0 2xl:block">
-          <ContextPanel
-            conversation={selectedConversation}
-            onUseSaleAssistDraft={(value) => setDraft(value)}
-            onNotify={showNotice}
-          />
+          {contextCollapsed ? (
+            <aside className="flex h-full flex-col items-center gap-2 rounded-lg border border-outline bg-surface-container-lowest py-2">
+              <PanelToggle
+                collapsed
+                onToggle={toggleContext}
+                side="right"
+                label="Hiện thông tin khách hàng"
+                className="text-secondary hover:bg-surface-container-low"
+              />
+              <button
+                type="button"
+                onClick={toggleContext}
+                title="Thông tin khách hàng"
+                aria-label="Thông tin khách hàng"
+                className="inline-flex size-9 items-center justify-center rounded-lg text-secondary hover:bg-surface-container-low"
+              >
+                <span aria-hidden="true" className="material-symbols-outlined text-[20px]">person</span>
+              </button>
+            </aside>
+          ) : (
+            <ContextPanel
+              conversation={selectedConversation}
+              onCollapse={toggleContext}
+              onUseSaleAssistDraft={(value) => setDraft(value)}
+              onNotify={showNotice}
+            />
+          )}
         </div>
       </div>
 

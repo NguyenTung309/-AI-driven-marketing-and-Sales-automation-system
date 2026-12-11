@@ -26,40 +26,12 @@ export interface SaleAssistSummaryResponse {
   readonly latencyMs: number;
 }
 
-export interface SaleAssistUpsellResponse {
-  readonly eligible: boolean;
-  readonly suggestion: string;
-  readonly reason: string;
-  readonly leadScore: number;
-}
-
 export interface SaleAssistDailySummary {
   readonly date: string;
   readonly new_leads: number;
   readonly conversations: number;
   readonly messages_sent: number;
   readonly hot_leads: number;
-}
-
-export interface SaleAssistHotLead {
-  readonly id: string;
-  readonly conversationId: string | null;
-  readonly score: number;
-  readonly lastActivityAt: string | null;
-  readonly contact: {
-    readonly name: string | null;
-    readonly phone: string | null;
-  } | null;
-  readonly eligible: boolean;
-  readonly suggestion: string;
-  readonly reason: string;
-  // true = backend đang sinh gợi ý qua background job — panel poll lại cho đến khi xong.
-  readonly pending: boolean;
-}
-
-export interface SaleAssistUpsellSuggestionsResponse {
-  readonly hot_leads: readonly SaleAssistHotLead[];
-  readonly count: number;
 }
 
 export interface QuickReply {
@@ -83,7 +55,7 @@ export interface UpdateQuickReplyPayload {
   readonly platforms?: string | null;
 }
 
-// 3 việc LLM dưới đây chạy ngầm qua job (thấy được ở "Việc đang chạy", huỷ được, lỗi có thông báo).
+// Các việc LLM dưới đây chạy ngầm qua job (thấy được ở "Việc đang chạy", huỷ được, lỗi có thông báo).
 // Kết quả nằm trong resultSummary của job — dùng useJobRun<T>() để lấy về ngay tại panel.
 export async function generateSaleAssistDraft(conversationId: string): Promise<JobAccepted> {
   const res = await apiClient.post<JobAccepted>("/api/sale-assist/draft", { conversationId });
@@ -142,35 +114,5 @@ export async function deleteQuickReply(id: string): Promise<void> {
 
 export async function getSaleAssistDailySummary(): Promise<SaleAssistDailySummary> {
   const res = await apiClient.get<SaleAssistDailySummary>("/api/sale-assist/daily-summary");
-  return res.data;
-}
-
-/** 202 = job LLM; 200 = gate sớm (chưa hot / không lead) — không đẻ job. */
-export type SaleAssistUpsellLaunch = JobAccepted | SaleAssistUpsellResponse;
-
-export function isSaleAssistUpsellResult(value: unknown): value is SaleAssistUpsellResponse {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "eligible" in value &&
-    typeof (value as SaleAssistUpsellResponse).eligible === "boolean" &&
-    "suggestion" in value &&
-    typeof (value as SaleAssistUpsellResponse).suggestion === "string" &&
-    "reason" in value &&
-    typeof (value as SaleAssistUpsellResponse).reason === "string" &&
-    "leadScore" in value &&
-    typeof (value as SaleAssistUpsellResponse).leadScore === "number"
-  );
-}
-
-export async function getSaleAssistUpsell(conversationId: string): Promise<SaleAssistUpsellLaunch> {
-  const res = await apiClient.get<SaleAssistUpsellLaunch>("/api/sale-assist/upsell", {
-    params: { conversationId },
-  });
-  return res.data;
-}
-
-export async function getSaleAssistUpsellSuggestions(): Promise<SaleAssistUpsellSuggestionsResponse> {
-  const res = await apiClient.get<SaleAssistUpsellSuggestionsResponse>("/api/sale-assist/upsell-suggestions");
   return res.data;
 }

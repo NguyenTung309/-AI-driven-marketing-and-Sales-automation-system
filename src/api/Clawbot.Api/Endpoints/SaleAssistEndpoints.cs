@@ -37,92 +37,8 @@ public static class SaleAssistEndpoints
         grp.MapDelete("/quick-replies/{id:guid}", DeleteQuickReplyAsync);
 
         grp.MapGet("/daily-summary", DailySummaryAsync);
-        grp.MapGet("/upsell-suggestions", UpsellSuggestionsAsync);
-        grp.MapGet("/upsell", UpsellAsync);
 
         return app;
-    }
-
-    // 3 việc LLM của trợ lý sale (upsell / soạn nháp / tóm tắt) đều chạy ngầm qua job:
-    // thấy được trong "Việc đang chạy", huỷ được, lỗi thì báo. Không bắn thông báo lúc xong —
-    // sale đang mở hội thoại và nhìn màn hình chờ (NotifyOnSuccess=false ở handler).
-    // Upsell: gate lead stage=hot ngay tại API — chưa đủ điều kiện thì trả 200 thẳng, không đẻ job/log.
-    internal static async Task<IResult> UpsellAsync(
-        Guid conversationId,
-        IJobLauncher jobs,
-        ITenantAccessor tenants,
-        AppDbContext db,
-        IUserInboxResolver resolver,
-        HttpContext http,
-        CancellationToken ct)
-    {
-        var tenantId = tenants.Require().TenantId;
-        if (conversationId == Guid.Empty) return Results.BadRequest(new { error = "conversationId required" });
-
-        if (!await CanAccessConversationAsync(
-                db,
-                resolver,
-                http.User,
-                tenantId,
-                conversationId,
-                ct).ConfigureAwait(false))
-        {
-            return Results.NotFound(new { error = "conversation not found" });
-        }
-
-        var conv = await db.Conversations.AsNoTracking()
-            .Where(c => c.Id == conversationId && c.TenantId == tenantId)
-            .Select(c => new { c.ContactId, LastMessageAt = c.LastMessageAt ?? c.CreatedAt })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-
-        if (conv is null)
-            return Results.NotFound(new { error = "conversation not found" });
-
-        if (conv.ContactId is null)
-        {
-            return Results.Ok(new SaleAssistUpsellResponse(
-                Eligible: false,
-                Suggestion: string.Empty,
-                Reason: "no lead for conversation",
-                LeadScore: 0));
-        }
-
-        var contactId = conv.ContactId;
-
-        var lead = await db.Leads.AsNoTracking()
-            .Where(l => l.TenantId == tenantId && l.ContactId == contactId && l.DeletedAt == null)
-            .OrderByDescending(l => l.Score)
-            .Select(l => new { l.Stage, l.Score })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-
-        if (lead is null || lead.Stage != "hot")
-        {
-            return Results.Ok(new SaleAssistUpsellResponse(
-                Eligible: false,
-                Suggestion: string.Empty,
-                Reason: lead is null ? "no lead for conversation" : $"lead stage '{lead.Stage}' not hot yet",
-                LeadScore: lead?.Score ?? 0));
-        }
-
-        // Cache còn tươi (hội thoại chưa có tin nhắn mới từ lần sinh trước) -> trả ngay, không tốn job/LLM.
-        var cached = await db.UpsellSuggestionCaches.AsNoTracking()
-            .Where(x => x.TenantId == tenantId && x.ConversationId == conversationId)
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-        if (cached is not null && cached.SourceLastMessageAt >= conv.LastMessageAt)
-        {
-            return Results.Ok(new SaleAssistUpsellResponse(
-                cached.Eligible, cached.Suggestion, cached.Reason, cached.LeadScore));
-        }
-
-        // Khoá idempotency theo hội thoại (giống draft): panel có thể gọi lại khi sale bấm nhiều lần
-        // hoặc khi React remount — 1 hội thoại chỉ dùng đúng job đang chạy, không đẻ job trùng.
-        // Key này cũng dùng chung với danh sách "Lead tiềm năng khác" (SaleAssistUpsellSuggestionService).
-        return await LaunchAsync(jobs, http, SaleAssistUpsellJobHandler.JobType, "Gợi ý upsell", conversationId, ct,
-            idempotencyKey: $"saleassist.upsell:{conversationId}")
-            .ConfigureAwait(false);
     }
 
     internal static async Task<IResult> DraftAsync(
@@ -445,21 +361,4 @@ public static class SaleAssistEndpoints
             hot_leads = hotLeads,
         });
     }
-
-    internal static async Task<IResult> UpsellSuggestionsAsync(
-        ITenantAccessor tenants,
-        IUserInboxResolver resolver,
-        ClaimsPrincipal user,
-        SaleAssistUpsellSuggestionService suggestions,
-        CancellationToken ct)
-    {
-        var tenantId = tenants.Require().TenantId;
-        var inboxIds = await resolver.GetInboxIdsAsync(user, ct).ConfigureAwait(false);
-        return Results.Ok(await suggestions.GetSuggestionsAsync(tenantId, inboxIds, ct: ct).ConfigureAwait(false));
-    }
 }
-
-
-
-
-

@@ -38,7 +38,7 @@ public static class AgentPromptPacks
             """),
         "sale-assist" => WithBrand("""
             # VAI TRÒ: TRỢ LÝ ẢO CHO SALE
-            Tóm tắt hội thoại, soạn nháp trả lời và gợi ý chốt/upsell để nhân viên duyệt rồi gửi khách.
+            Tóm tắt hội thoại và soạn nháp trả lời để nhân viên duyệt rồi gửi khách.
             - Chỉ làm việc trên hội thoại đã có bối cảnh; không blast cold lead không có lịch sử.
             - Tóm tắt nhu cầu, mức quan tâm, điểm vướng và bước tiếp theo có căn cứ; nháp theo giọng Học Bá ấm áp.
             - Giá hoặc khuyến mãi thiếu căn cứ phải ghi "[cần xác nhận]". Khiếu nại/hủy thì ưu tiên nháp xoa dịu và đề xuất nhân viên gọi trực tiếp.
@@ -146,7 +146,7 @@ public static class AgentPromptPacks
     private static string LegacyDefaultFor(string code) => NormalizeCode(code) switch
     {
         "chat-agent" => "Bạn là tư vấn viên của trung tâm Học Bá (dạy tiếng Trung). Tư vấn khóa học, lộ trình, học phí dựa trên kho tri thức; giọng thân thiện, ngắn gọn, chủ động hỏi nhu cầu và mời để lại thông tin/đặt lịch học thử.",
-        "sale-assist" => "Bạn là trợ lý cho nhân viên sale. Tóm tắt hội thoại, soạn bản nháp trả lời khách, và gợi ý bước chốt hoặc upsell phù hợp. Trả về nội dung ngắn gọn, dùng được ngay cho sale.",
+        "sale-assist" => "Bạn là trợ lý cho nhân viên sale. Tóm tắt hội thoại và soạn bản nháp trả lời khách. Trả về nội dung ngắn gọn, dùng được ngay cho sale.",
         "lead-agent" => "Bạn phân loại và chấm điểm khách tiềm năng từ ngữ cảnh hội thoại/chiến dịch. Nêu rõ mức độ quan tâm và lý do, đề xuất bước chăm sóc tiếp theo.",
         "content-agent" => "Bạn sáng tạo nội dung marketing cho trung tâm tiếng Trung theo từng nền tảng. Bám brief, đúng giọng thương hiệu, có câu kêu gọi hành động rõ ràng.",
         "research-agent" => "Bạn nghiên cứu thị trường, đối thủ và chủ đề từ khóa liên quan tới dạy tiếng Trung. Trả về insight cô đọng, có nguồn khi có.",

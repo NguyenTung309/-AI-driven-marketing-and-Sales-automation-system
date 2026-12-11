@@ -419,7 +419,7 @@ public static partial class DevDataSeeder
     private static readonly (string Code, string DisplayName, string AgentType, string Persona, string AllowedToolsJson)[] OrchestratorAgents =
     [
         ("chat-agent",        "Chat Agent",        "chat",        "Handle customer conversation context and produce safe handoff summaries. Call chat-agent tool when a reply is needed.", """["chat-agent"]"""),
-        ("sale-assist-agent", "Sale Assist Agent", "sale_assist", "Draft/summarize/upsell for an EXISTING conversation. Call sale-assist with conversation_id + turns_json. Cannot blast cold leads without conversation context.", """["sale-assist"]"""),
+        ("sale-assist-agent", "Sale Assist Agent", "sale_assist", "Draft/summarize for an EXISTING conversation. Call sale-assist with conversation_id + turns_json. Cannot blast cold leads without conversation context.", """["sale-assist"]"""),
         ("lead-agent",        "Lead Agent",        "lead",        "ALWAYS call lead-agent tool. Use operation=list|find_cold (stage, topN) to query CRM — do not invent lists or ask the user for lead IDs. Also score/create/batch_score.", """["lead-agent"]"""),
         ("content-agent",     "Content Agent",     "content",     "Create campaign content briefs and channel-ready drafts.", """["content-agent"]"""),
         ("research-agent",    "Research Agent",    "research",    "Research competitors, trends, and knowledge gaps. Call research-agent or web.search with geo/keywords.", """["research-agent","web.search"]"""),

@@ -10,9 +10,6 @@ import {
   generateSaleAssistDraft,
   getSaleAssistConversationSummary,
   getSaleAssistDailySummary,
-  getSaleAssistUpsell,
-  getSaleAssistUpsellSuggestions,
-  isSaleAssistUpsellResult,
   listQuickReplies,
   summarizeSaleAssistConversation,
   updateQuickReply,
@@ -21,8 +18,6 @@ import {
   type SaleAssistDailySummary,
   type SaleAssistDraftResponse,
   type SaleAssistSummaryResponse,
-  type SaleAssistUpsellResponse,
-  type SaleAssistUpsellSuggestionsResponse,
   type UpdateQuickReplyPayload,
 } from "@/shared/api/saleAssist";
 
@@ -96,20 +91,6 @@ function responseSpeedLabel(ms: number): string {
   return ms < 5000 ? "Phản hồi nhanh" : "Đã xử lý";
 }
 
-function formatRelative(value: string | null): string {
-  if (!value) return "Chưa có hoạt động";
-  const at = new Date(value).getTime();
-  const diff = Date.now() - at;
-  if (Number.isNaN(at)) return value;
-  const minutes = Math.round(diff / 60_000);
-  if (minutes < 1) return "Vừa xong";
-  if (minutes < 60) return `${minutes} phút trước`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} giờ trước`;
-  const days = Math.round(hours / 24);
-  return `${days} ngày trước`;
-}
-
 function matchesPlatform(reply: QuickReply, platform: string | null | undefined): boolean {
   if (!platform || !reply.platforms) return true;
   const channel = platform.toLowerCase();
@@ -142,20 +123,6 @@ function isDailySummary(value: unknown): value is SaleAssistDailySummary {
     typeof value.messages_sent === "number" &&
     typeof value.hot_leads === "number"
   );
-}
-
-function isUpsell(value: unknown): value is SaleAssistUpsellResponse {
-  return (
-    isRecord(value) &&
-    typeof value.eligible === "boolean" &&
-    typeof value.suggestion === "string" &&
-    typeof value.reason === "string" &&
-    typeof value.leadScore === "number"
-  );
-}
-
-function isUpsellSuggestions(value: unknown): value is SaleAssistUpsellSuggestionsResponse {
-  return isRecord(value) && Array.isArray(value.hot_leads) && typeof value.count === "number";
 }
 
 function QuickReplyDialog({ state, saving, error, onClose, onSubmit }: QuickReplyDialogProps) {
@@ -252,7 +219,6 @@ export function SaleAssistPanel({ conversationId, platform, onUseDraft, onNotify
   // Đọc conversationId hiện tại trong onResult sẽ gán kết quả của hội thoại này vào hội thoại kia.
   const summaryConversationIdRef = useRef<string | null>(null);
   const draftConversationIdRef = useRef<string | null>(null);
-  const upsellConversationIdRef = useRef<string | null>(null);
   const [dialogState, setDialogState] = useState<QuickReplyDialogState | null>(null);
 
   const quickRepliesQuery = useQuery({
@@ -273,36 +239,8 @@ export function SaleAssistPanel({ conversationId, platform, onUseDraft, onNotify
     enabled: Boolean(conversationId),
     staleTime: 60_000,
   });
-  // 3 việc LLM (upsell / nháp / tóm tắt) chạy ngầm qua job — thấy được ở "Việc đang chạy", huỷ được.
+  // Nháp và tóm tắt chạy ngầm qua job — thấy được ở "Việc đang chạy", huỷ được.
   // Kết quả đổ thẳng vào panel (job không bắn thông báo: sale đang ngồi nhìn màn hình chờ).
-  // Upsell chỉ chạy khi sale bấm nút: mỗi lượt là 1 vòng RAG + 1 lượt Claude, tự chạy theo hội thoại
-  // đang mở nghĩa là đốt token cho cả những hội thoại không ai đọc gợi ý.
-  const [upsellCache, setUpsellCache] = useState<Record<string, SaleAssistUpsellResponse>>({});
-  const upsellRun = useJobRun<SaleAssistUpsellResponse>({
-    isImmediateResult: isSaleAssistUpsellResult,
-    onResult: (response) => {
-      const startedConversationId = upsellConversationIdRef.current;
-      upsellConversationIdRef.current = null;
-      if (!startedConversationId || !isUpsell(response)) return;
-      // Nhớ theo hội thoại: click sang hội thoại khác rồi quay lại vẫn thấy kết quả cũ, không chạy lại.
-      setUpsellCache((old) => ({ ...old, [startedConversationId]: response }));
-    },
-    onError: () => {
-      upsellConversationIdRef.current = null;
-    },
-  });
-  // Backend chỉ đọc cache DB (không gọi LLM đồng bộ); item pending nghĩa là job đang sinh
-  // gợi ý phía sau — poll 5s cho đến khi hết pending rồi dừng hẳn.
-  const upsellSuggestionsQuery = useQuery({
-    queryKey: ["sale-assist", "upsell-suggestions"],
-    queryFn: getSaleAssistUpsellSuggestions,
-    staleTime: 300_000,
-    refetchOnWindowFocus: false,
-    refetchInterval: (query) =>
-      isUpsellSuggestions(query.state.data) && query.state.data.hot_leads.some((lead) => lead.pending)
-        ? 5_000
-        : false,
-  });
 
   const draftRun = useJobRun<SaleAssistDraftResponse>({
     onResult: (response) => {
@@ -379,11 +317,8 @@ export function SaleAssistPanel({ conversationId, platform, onUseDraft, onNotify
     draftRun.error ??
     summaryRun.error ??
     persistedSummaryQuery.error ??
-    upsellRun.error ??
     quickRepliesQuery.error;
   const summary = isDailySummary(dailySummaryQuery.data) ? dailySummaryQuery.data : null;
-  const upsell = conversationId ? upsellCache[conversationId] ?? null : null;
-  const upsellSuggestions = isUpsellSuggestions(upsellSuggestionsQuery.data) ? upsellSuggestionsQuery.data : null;
 
   function submitQuickReply(form: QuickReplyFormState) {
     const body = form.body.trim();
@@ -420,7 +355,7 @@ export function SaleAssistPanel({ conversationId, platform, onUseDraft, onNotify
               <span aria-hidden="true" className="material-symbols-outlined text-primary">psychology_alt</span>
               Trợ lý tư vấn
             </h3>
-            <p className="mt-1 text-label-sm text-on-surface-variant">Bản nháp AI, trả lời nhanh và gợi ý bán thêm.</p>
+            <p className="mt-1 text-label-sm text-on-surface-variant">Bản nháp AI, trả lời nhanh và tóm tắt hội thoại.</p>
           </div>
           <StatusPill tone={manualApproval ? "warning" : "success"}>{manualApproval ? "Duyệt tay" : "Tự động"}</StatusPill>
         </div>
@@ -490,25 +425,11 @@ export function SaleAssistPanel({ conversationId, platform, onUseDraft, onNotify
             <span aria-hidden="true" className="material-symbols-outlined text-[18px]">summarize</span>
             {summaryRun.running ? "Đang tóm tắt..." : "Tóm tắt"}
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="sm:col-span-2"
-            onClick={() => {
-              if (!conversationId) return;
-              upsellConversationIdRef.current = conversationId;
-              void upsellRun.start(() => getSaleAssistUpsell(conversationId));
-            }}
-            disabled={!conversationId || upsellRun.running}
-          >
-            <span aria-hidden="true" className="material-symbols-outlined text-[18px]">trending_up</span>
-            {upsellRun.running ? "Đang xem..." : upsell ? "Xem lại gợi ý bán thêm" : "Xem gợi ý bán thêm"}
-          </Button>
         </div>
 
         {!conversationId ? (
           <div className="mt-4 rounded-lg border border-dashed border-outline bg-surface p-4 text-body-md text-on-surface-variant">
-            Chọn một hội thoại để tạo nháp, tóm tắt và xem gợi ý bán thêm.
+            Chọn một hội thoại để tạo nháp và tóm tắt.
           </div>
         ) : null}
 
@@ -615,50 +536,6 @@ export function SaleAssistPanel({ conversationId, platform, onUseDraft, onNotify
             ))}
           </div>
         )}
-      </Card>
-
-      <Card>
-        <h3 className="mb-4 text-label-caps uppercase text-secondary">Gợi ý bán thêm</h3>
-        {upsell ? (
-          <div className="rounded-lg border border-outline bg-surface p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <StatusPill tone={upsell.eligible ? "success" : "neutral"}>
-                Điểm {upsell.leadScore}
-              </StatusPill>
-              <span className="text-label-sm text-on-surface-variant">{upsell.eligible ? "Đủ điều kiện" : "Chưa đủ"}</span>
-            </div>
-            <p className="text-body-md font-semibold text-on-surface">{upsell.suggestion}</p>
-            <p className="mt-2 text-label-sm text-on-surface-variant">{upsell.reason}</p>
-          </div>
-        ) : (
-          <p className="text-body-md text-on-surface-variant">
-            {conversationId
-              ? "Bấm \"Xem gợi ý bán thêm\" ở trên để chạy gợi ý cho hội thoại này."
-              : "Chọn hội thoại để xem gợi ý upsell."}
-          </p>
-        )}
-
-        {upsellSuggestions?.hot_leads.length ? (
-          <div className="mt-4 space-y-2">
-            <p className="text-label-caps uppercase text-secondary">Lead tiềm năng khác</p>
-            {upsellSuggestions.hot_leads.slice(0, 3).map((lead) => (
-              <div key={lead.id} className="rounded border border-outline bg-surface p-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-body-md font-semibold text-on-surface">{lead.contact?.name ?? lead.contact?.phone ?? lead.id}</p>
-                  <StatusPill tone={scoreTone(lead.score)}>{lead.score}</StatusPill>
-                </div>
-                <p className="mt-1 text-label-sm text-on-surface-variant">{formatRelative(lead.lastActivityAt)}</p>
-                {lead.pending ? (
-                  <p className="mt-2 text-label-sm italic text-on-surface-variant">Đang sinh gợi ý…</p>
-                ) : lead.eligible ? (
-                  <p className="mt-2 text-label-sm font-semibold text-on-surface">{lead.suggestion}</p>
-                ) : (
-                  <p className="mt-2 text-label-sm text-on-surface-variant">{lead.reason}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : null}
       </Card>
 
       {dialogState ? (

@@ -62,7 +62,8 @@ services:
     restart: unless-stopped
 
   minio:
-    image: minio/minio:latest
+    # minio/minio is no longer published on Docker Hub; Chainguard keeps a maintained free build.
+    image: cgr.dev/chainguard/minio:latest
     container_name: clawbot-minio
     command: server /data --console-address ":9001"
     environment:

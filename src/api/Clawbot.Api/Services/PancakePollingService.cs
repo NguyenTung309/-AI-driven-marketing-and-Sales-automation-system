@@ -28,12 +28,15 @@ public sealed partial class PancakePollingService : BackgroundService
     };
 
     private const string DefaultBaseUrl = PancakeEndpointPolicy.DefaultPublicApiBaseUrl;
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
+    // Chu ky co dinh: moi vong bat dau cach vong truoc PollInterval (tru thoi gian vong da chay).
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
     // Pancake v2 conversations co luc tra updated_at/snippet cu (stale) khien gate watermark bo lo tin.
-    // Moi SweepEveryNPasses vong (~60s) doc thang messages cua SweepTopConversations hoi thoai gan nhat,
+    // Moi SweepInterval (~20s) doc thang messages cua SweepTopConversations hoi thoai gan nhat,
     // bo qua watermark; processed_messages khu trung nen khong ingest trung.
-    private const int SweepEveryNPasses = 6;
+    private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(20);
     private const int SweepTopConversations = 10;
+    // So hoi thoai / tin moi lan keo ve tu Pancake.
+    private const int FetchPageSize = 20;
     private DateTime _lastPollUtc = DateTime.MinValue;
 
     public PancakePollingService(
@@ -75,19 +78,21 @@ public sealed partial class PancakePollingService : BackgroundService
         LogStarted(_log);
         await Task.Delay(PollInterval, stoppingToken);
 
-        var pass = 0;
+        var lastSweepUtc = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 // DB inboxes must poll regardless of demo env vars; env-var page is a fallback inside
                 var pollStart = DateTime.UtcNow;
-                var sweep = pass % SweepEveryNPasses == 0;
+                var sweep = pollStart - lastSweepUtc >= SweepInterval;
                 var ok = await PollConversationsAsync(_config.Get(), sweep, stoppingToken);
                 // Watermark advances only on a clean pass, and to the pass START so nothing lands in a gap
                 if (ok) _lastPollUtc = pollStart;
-                pass++;
-                await Task.Delay(PollInterval, stoppingToken);
+                if (sweep) lastSweepUtc = pollStart;
+                var remaining = PollInterval - (DateTime.UtcNow - pollStart);
+                if (remaining > TimeSpan.Zero)
+                    await Task.Delay(remaining, stoppingToken);
             }
             catch (OperationCanceledException) { break; }
             catch (Exception ex)
@@ -256,7 +261,7 @@ public sealed partial class PancakePollingService : BackgroundService
         CancellationToken ct)
     {
         var ok = true;
-        var convUrl = $"https://pages.fm/api/public_api/v2/pages/{pageId}/conversations?page_access_token={token}&per_page=50";
+        var convUrl = $"https://pages.fm/api/public_api/v2/pages/{pageId}/conversations?page_access_token={token}&per_page={FetchPageSize}";
         var convResp = await client.GetAsync(convUrl, ct);
         if (!convResp.IsSuccessStatusCode) return false;
 
@@ -280,7 +285,7 @@ public sealed partial class PancakePollingService : BackgroundService
             var snippet = conv.Snippet ?? "";
             if (string.IsNullOrWhiteSpace(snippet) && !inSweep) continue;
 
-            var msgUrl = $"{baseUrl}/pages/{pageId}/conversations/{conv.Id}/messages?page_access_token={token}&limit=50";
+            var msgUrl = $"{baseUrl}/pages/{pageId}/conversations/{conv.Id}/messages?page_access_token={token}&limit={FetchPageSize}";
             var msgResp = await client.GetAsync(msgUrl, ct);
             if (!msgResp.IsSuccessStatusCode)
             {

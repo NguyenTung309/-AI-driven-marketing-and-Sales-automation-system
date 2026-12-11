@@ -6,7 +6,6 @@ using Clawbot.Api.Services;
 using Clawbot.Domain.Contacts;
 using Clawbot.Domain.Conversations;
 using Clawbot.Domain.Leads;
-using Clawbot.Domain.SaleAssist;
 using Clawbot.Infrastructure.Persistence;
 using Clawbot.SharedKernel.Jobs;
 using Clawbot.SharedKernel.Multitenancy;
@@ -109,66 +108,6 @@ public sealed class SaleAssistInboxScopeTests
         StatusCode(result).Should().Be(StatusCodes.Status404NotFound);
         await pii.DidNotReceiveWithAnyArgs().RedactAsync(default!, default);
         (await fixture.Db.AgentSessions.CountAsync()).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task UpsellAsync_RejectsForeignConversationBeforeReturningCacheOrLaunchingJob()
-    {
-        // Arrange
-        await using var fixture = await SaleAssistScopeFixture.CreateAsync();
-        var foreignInboxId = Guid.NewGuid();
-        var (lead, conversation) = await fixture.SeedHotLeadAsync(foreignInboxId);
-        fixture.Db.UpsellSuggestionCaches.Add(UpsellSuggestionCache.Create(
-            fixture.TenantId,
-            conversation.Id,
-            eligible: true,
-            suggestion: "Thông tin nhạy cảm từ inbox khác",
-            reason: "foreign cached result",
-            leadScore: lead.Score,
-            generatedAt: Now,
-            sourceLastMessageAt: conversation.CreatedAt));
-        await fixture.Db.SaveChangesAsync();
-        fixture.ResolveInboxes([Guid.NewGuid()]);
-
-        // Act
-        var result = await SaleAssistEndpoints.UpsellAsync(
-            conversation.Id,
-            fixture.Jobs,
-            fixture.Tenants,
-            fixture.Db,
-            fixture.Resolver,
-            fixture.Http,
-            CancellationToken.None);
-
-        // Assert
-        StatusCode(result).Should().Be(StatusCodes.Status404NotFound);
-        await fixture.Jobs.DidNotReceiveWithAnyArgs().LaunchAsync(default!, default!);
-    }
-
-    [Fact]
-    public async Task UpsellSuggestionsAsync_ReturnsOnlyLeadsFromResolvedInboxes()
-    {
-        // Arrange
-        await using var fixture = await SaleAssistScopeFixture.CreateAsync();
-        var allowedInboxId = Guid.NewGuid();
-        var foreignInboxId = Guid.NewGuid();
-        var (allowedLead, _) = await fixture.SeedHotLeadAsync(allowedInboxId, score: 80);
-        await fixture.SeedHotLeadAsync(foreignInboxId, score: 95);
-        fixture.ResolveInboxes([allowedInboxId]);
-        var service = new SaleAssistUpsellSuggestionService(fixture.Db, fixture.Jobs);
-
-        // Act
-        var result = await SaleAssistEndpoints.UpsellSuggestionsAsync(
-            fixture.Tenants,
-            fixture.Resolver,
-            fixture.Http.User,
-            service,
-            CancellationToken.None);
-
-        // Assert
-        StatusCode(result).Should().Be(StatusCodes.Status200OK);
-        var response = Value(result).Should().BeOfType<SaleAssistUpsellSuggestionsResponse>().Subject;
-        response.HotLeads.Should().ContainSingle(item => item.Id == allowedLead.Id);
     }
 
     [Theory]

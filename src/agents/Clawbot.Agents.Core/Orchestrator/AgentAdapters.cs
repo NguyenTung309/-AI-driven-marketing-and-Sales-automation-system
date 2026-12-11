@@ -130,6 +130,11 @@ public sealed class SaleAssistAgentAdapter(SaleAssistAgent agent) : AgentAdapter
     {
         var input = task.Input;
         var operation = AgentTaskInput.OptionalString(input, "operation") ?? "summarize";
+        if (!string.Equals(operation, "draft", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(operation, "summarize", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(operation, "auto_summary", StringComparison.OrdinalIgnoreCase))
+            throw new NotSupportedException($"Unsupported sale-assist operation '{operation}'.");
+
         var ctx = new ConversationContext(
             AgentTaskInput.RequiredGuid(input, "tenant_id"),
             AgentTaskInput.RequiredGuid(input, "conversation_id"),
@@ -139,8 +144,6 @@ public sealed class SaleAssistAgentAdapter(SaleAssistAgent agent) : AgentAdapter
 
         if (string.Equals(operation, "draft", StringComparison.OrdinalIgnoreCase))
             return Json(await _agent.DraftAsync(ctx, ct).ConfigureAwait(false));
-        if (string.Equals(operation, "upsell", StringComparison.OrdinalIgnoreCase))
-            return Json(await _agent.SuggestUpsellAsync(ctx, ct).ConfigureAwait(false));
         if (string.Equals(operation, "auto_summary", StringComparison.OrdinalIgnoreCase))
             return Json(await _agent.AutoSummaryAsync(ctx, ct).ConfigureAwait(false));
 

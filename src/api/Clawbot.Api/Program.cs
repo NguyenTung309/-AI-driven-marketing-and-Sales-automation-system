@@ -163,7 +163,6 @@ builder.Services.AddScoped<Clawbot.SharedKernel.Jobs.IJobHandler, Clawbot.Api.Jo
 builder.Services.AddScoped<Clawbot.SharedKernel.Jobs.IJobHandler, Clawbot.Api.Jobs.OrchestrationPlanSuggestionsJobHandler>();
 builder.Services.AddScoped<Clawbot.SharedKernel.Jobs.IJobHandler, Clawbot.Api.Jobs.SaleAssistDraftJobHandler>();
 builder.Services.AddScoped<Clawbot.SharedKernel.Jobs.IJobHandler, Clawbot.Api.Jobs.SaleAssistSummaryJobHandler>();
-builder.Services.AddScoped<Clawbot.SharedKernel.Jobs.IJobHandler, Clawbot.Api.Jobs.SaleAssistUpsellJobHandler>();
 builder.Services.AddScoped<Clawbot.SharedKernel.Jobs.IJobHandler, Clawbot.Api.Jobs.AgentSandboxJobHandler>();
 builder.Services.AddScoped<Clawbot.SharedKernel.Jobs.IJobHandler, Clawbot.Api.Jobs.LeadCreateWithSkillsJobHandler>();
 // Relay notifications published on Redis by AgentService (run failed / pending approval) into NotificationHub.
@@ -207,7 +206,6 @@ builder.Services.AddSingleton<Clawbot.Agents.Core.Skills.Nlp.IToxicityFilter, Cl
 builder.Services.AddScoped<ContentImagePromptService>();
 builder.Services.AddScoped<OutboundMessageSafetyService>();
 builder.Services.AddScoped<FailedMessageRetryService>();
-builder.Services.AddScoped<SaleAssistUpsellSuggestionService>();
 builder.Services.AddScoped<SaleAssistDraftFeedbackService>();
 builder.Services.AddScoped<DocumentDeliveryService>();
 builder.Services.AddScoped<DocumentOpenReceiptService>();

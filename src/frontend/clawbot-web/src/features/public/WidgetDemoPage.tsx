@@ -79,11 +79,11 @@ function ChatBubble({ message }: { readonly message: ChatMessage }) {
 
 function TypingIndicator() {
   return (
-    <div className="mt-auto flex items-center gap-2 pt-2 text-on-surface-variant">
+    <div role="status" className="mt-auto flex items-center justify-end gap-2 pt-2 text-on-surface-variant">
       <div className="flex size-6 items-center justify-center rounded-full bg-primary-fixed text-primary-container">
         <span aria-hidden="true" className="material-symbols-outlined text-[14px]">smart_toy</span>
       </div>
-      <div className="flex items-center gap-2 rounded-lg rounded-tl-sm border border-outline-variant/30 bg-surface-container p-2">
+      <div className="flex items-center gap-2 rounded-lg rounded-tr-sm border border-outline-variant/30 bg-surface-container p-2">
         <span className="text-label-sm italic text-on-surface-variant">AI đang soạn phản hồi</span>
         <div className="flex items-center gap-1">
           {[0, 1, 2].map((item) => (

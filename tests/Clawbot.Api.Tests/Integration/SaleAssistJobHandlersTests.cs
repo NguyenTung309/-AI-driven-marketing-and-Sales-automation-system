@@ -8,11 +8,7 @@ using NSubstitute;
 
 namespace Clawbot.Api.Tests.Integration;
 
-// Unit test thuần (không qua ApiTestFactory/HTTP host) cho SaleAssistDraftJobHandler
-// (saleassist.draft) và SaleAssistSummaryJobHandler (saleassist.summary). Bỏ qua
-// SaleAssistUpsellJobHandler ở đây vì nó còn phụ thuộc AppDbContext (đọc/ghi UpsellSuggestionCache) —
-// coverage cho nhánh cache đó nằm ở SaleAssistUpsellSuggestionServiceTests, chỗ này chỉ cần 2 handler
-// đơn giản chỉ gọi gRPC rồi serialize thẳng ra JobResult.Summary.
+// Unit tests cho job soạn nháp và tóm tắt hội thoại.
 public sealed class SaleAssistJobHandlersTests
 {
     [Fact]
